@@ -299,7 +299,7 @@ test('fingerprint: changes on file edit, stable otherwise, ignores irrelevant fi
 });
 
 test('isRelevantFile: only contract, tool, controllers, entry and template PHP files', () => {
-    const root = path.join('D:', 'Work', 'app');
+    const root = path.join(os.tmpdir(), 'view-contracts-relevant-app');
     assert.equal(core.isRelevantFile(root, path.join(root, 'config', 'view-contracts.php')), true);
     assert.equal(core.isRelevantFile(root, path.join(root, 'tools', 'view-contracts.php')), true);
     assert.equal(core.isRelevantFile(root, path.join(root, 'templates', 'books', 'index.php')), true);
