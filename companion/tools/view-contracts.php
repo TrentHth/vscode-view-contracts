@@ -288,6 +288,9 @@ function vcBuildBlock(array $types): string
  */
 function vcInspectTemplate(string $content, string $expectedBlock): array
 {
+    // Git checkouts on Windows may use CRLF while generated blocks use LF.
+    $eol = str_contains($content, "\r\n") ? "\r\n" : "\n";
+    $expectedBlock = str_replace("\n", $eol, $expectedBlock);
     $startCount = substr_count($content, '/* view-contracts:start');
     $endCount = substr_count($content, VC_END);
     if ($startCount === 0 && $endCount === 0) {
@@ -306,7 +309,7 @@ function vcInspectTemplate(string $content, string $expectedBlock): array
         return ['status' => 'error', 'content' => $content, 'errors' => ['Malformed view-contracts marker order.']];
     }
     $current = substr($content, $start, $end - $start + strlen(VC_END));
-    if ($current === $expectedBlock) {
+    if (str_replace("\r\n", "\n", $current) === str_replace("\r\n", "\n", $expectedBlock)) {
         return ['status' => 'current', 'content' => $content, 'errors' => []];
     }
     $updated = substr($content, 0, $start) . $expectedBlock . substr($content, $end + strlen(VC_END));
@@ -315,9 +318,10 @@ function vcInspectTemplate(string $content, string $expectedBlock): array
 
 function vcInsertBlock(string $content, string $block): string
 {
+    $eol = str_contains($content, "\r\n") ? "\r\n" : "\n";
     if (!str_starts_with($content, '<?php')) {
         // HTML 优先的模板：在文件最前面加入一个纯 PHP 注释块。
-        return "<?php\n\n" . $block . "\n\n?>\n" . $content;
+        return '<?php' . $eol . $eol . $block . $eol . $eol . '?>' . $eol . $content;
     }
     $pattern = '/\A<\?php\s*(?:declare\s*\([^)]*\)\s*;\s*)?(?:use\s+[^;]+;\s*)*/s';
     if (preg_match($pattern, $content, $matches) !== 1) {
@@ -325,7 +329,7 @@ function vcInsertBlock(string $content, string $block): string
     }
     $prefix = rtrim($matches[0]);
     $rest = ltrim(substr($content, strlen($matches[0])));
-    return $prefix . "\n\n" . $block . "\n\n" . $rest;
+    return $prefix . $eol . $eol . $block . $eol . $eol . $rest;
 }
 
 /**

@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const core = require('../lib/core');
@@ -56,6 +57,42 @@ async function main() {
             assert.equal(textParsed.status, 'ok');
             assert.equal(textParsed.templates, lastParsed.templates);
             assert.equal(textParsed.calls, lastParsed.calls);
+        }
+
+        // Windows checkouts may use CRLF even when the repository stores LF.
+        if (!realRoot) {
+            const crlf = prepareFixture();
+            try {
+                const templates = [
+                    'templates/dashboard.php',
+                    'templates/books/index.php',
+                    'templates/layouts/app.php',
+                    'templates/partials/pagination.php',
+                ];
+                for (const relative of templates) {
+                    const absolute = path.join(crlf.app, relative);
+                    fs.writeFileSync(absolute, fs.readFileSync(absolute, 'utf8').replace(/\r?\n/g, '\r\n'));
+                }
+                const raw = await core.runCli(crlf.app, php, ['--check', '--format=json']);
+                assert.equal(raw.exitCode, 0, raw.stderr || raw.errorText);
+                const parsed = core.parseJsonCheckOutput(raw.stdout);
+                assert.equal(parsed.status, 'ok', 'CRLF hint blocks should be treated as current');
+                assert.equal(parsed.templates, 4);
+
+                const dashboard = path.join(crlf.app, 'templates', 'dashboard.php');
+                const stale = fs.readFileSync(dashboard, 'utf8')
+                    .replace('@var string $greeting', '@var int $greeting')
+                    .replace(/\r?\n/g, '\r\n');
+                fs.writeFileSync(dashboard, stale);
+                const syncRaw = await core.runCli(crlf.app, php, '--sync');
+                assert.equal(syncRaw.exitCode, 0, syncRaw.stderr || syncRaw.errorText);
+                assert.equal(fs.readFileSync(dashboard, 'utf8').includes('\r\n'), true, 'sync should keep CRLF templates CRLF');
+                const after = await core.runCli(crlf.app, php, ['--check', '--format=json']);
+                assert.equal(after.exitCode, 0, after.stderr || after.errorText);
+                assert.equal(core.parseJsonCheckOutput(after.stdout).status, 'ok');
+            } finally {
+                cleanupFixture(crlf.base);
+            }
         }
 
         assert.equal(core.fingerprint(foundRoot), before, 'read-only check must not modify project files');

@@ -25,6 +25,7 @@
 
 - Synchronizing a stale template and restoring its content can change its stat fingerprint; tests now compare content for that case and keep fingerprint checks for read-only/no-op paths.
 - Actionable `VC001` diagnostics retain process error detail (spawn failure, timeout, output overflow) while normal tool failures stay structured.
+- The companion tool treats CRLF hint blocks as current and preserves the template's line endings when inserting or updating blocks; `.gitattributes` keeps the repository text LF. A CRLF regression was added to the fixture integration test.
 
 ## 0.1.0
 

@@ -45,6 +45,8 @@ Command: `node test/project.integration.js` (no `VIEW_CONTRACTS_TEST_PROJECT`).
 
 The companion tool's legacy text mode was also run on the same fixture and matched the template/call counts.
 
+A separate CRLF copy of the fixture (all templates converted to CRLF) was checked with the JSON protocol: every hint block was treated as current. After making one block stale, `--sync` repaired it, kept the file's CRLF line endings and a follow-up check passed. This reproduces the Windows CI checkout scenario.
+
 ### Supplied project (legacy text protocol)
 
 Command: `VIEW_CONTRACTS_TEST_PROJECT=<supplied-app> node test/project.integration.js`.
