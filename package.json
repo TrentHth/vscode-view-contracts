@@ -1,0 +1,145 @@
+{
+  "name": "view-contracts",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.2.0",
+  "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TrentHth/vscode-view-contracts.git"
+  },
+  "homepage": "https://github.com/TrentHth/vscode-view-contracts",
+  "bugs": {
+    "url": "https://github.com/TrentHth/vscode-view-contracts/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "php",
+    "mvc",
+    "view",
+    "phpdoc",
+    "intelephense",
+    "contracts"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "%capabilities.untrusted.description%"
+    },
+    "virtualWorkspaces": false
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "viewContracts.check",
+        "title": "%command.check.title%",
+        "category": "View Contracts"
+      },
+      {
+        "command": "viewContracts.syncAll",
+        "title": "%command.syncAll.title%",
+        "category": "View Contracts"
+      },
+      {
+        "command": "viewContracts.openContract",
+        "title": "%command.openContract.title%",
+        "category": "View Contracts"
+      }
+    ],
+    "configuration": {
+      "title": "View Contracts",
+      "properties": {
+        "viewContracts.appRoot": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "%config.appRoot.description%"
+        },
+        "viewContracts.phpPath": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "markdownDescription": "%config.phpPath.description%"
+        },
+        "viewContracts.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "%config.checkOnSave.description%"
+        },
+        "viewContracts.debounceMs": {
+          "type": "number",
+          "default": 180,
+          "minimum": 0,
+          "maximum": 2000,
+          "scope": "window",
+          "description": "%config.debounceMs.description%"
+        },
+        "viewContracts.timeoutMs": {
+          "type": "number",
+          "default": 8000,
+          "minimum": 1000,
+          "maximum": 120000,
+          "scope": "window",
+          "description": "%config.timeoutMs.description%"
+        },
+        "viewContracts.maxOutputBytes": {
+          "type": "number",
+          "default": 1048576,
+          "minimum": 16384,
+          "maximum": 16777216,
+          "scope": "window",
+          "description": "%config.maxOutputBytes.description%"
+        },
+        "viewContracts.outputFormat": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "text",
+            "json"
+          ],
+          "enumDescriptions": [
+            "%config.outputFormat.auto%",
+            "%config.outputFormat.text%",
+            "%config.outputFormat.json%"
+          ],
+          "default": "auto",
+          "scope": "window",
+          "markdownDescription": "%config.outputFormat.description%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/core.test.js",
+    "test:project": "node test/project.integration.js",
+    "test:vscode": "node test/run-vscode-integration.js",
+    "test:vscode:errors": "node test/run-vscode-error-case.js",
+    "test:vscode:multi": "node test/run-vscode-multi-app.js",
+    "package:vsix": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1"
+  }
+}

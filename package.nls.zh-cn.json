@@ -1,0 +1,18 @@
+{
+  "displayName": "View Contracts · 模板契约守卫",
+  "description": "轻量校验 PHP MVC 的视图输入契约，把过期或缺失的 @var 提示写回模板，为 Intelephense 提供准确类型。",
+  "capabilities.untrusted.description": "插件会运行项目内的 PHP 契约工具（并可能使用项目内自带的 PHP），且显式同步时会写入模板提示块。",
+  "command.check.title": "检查视图契约",
+  "command.syncAll.title": "Sync View Contracts（同步 @var 提示块）",
+  "command.openContract.title": "打开视图契约 config/view-contracts.php",
+  "config.appRoot.description": "可选：包含 `config/view-contracts.php` 与 `tools/view-contracts.php` 的应用根目录。支持单个路径或路径数组。留空时自动发现工作区根目录及其一级子目录中的全部契约项目。",
+  "config.phpPath.description": "可选：PHP 可执行文件路径。若路径无效或版本过低，会依次回退到项目自带运行时和 PATH 中的 `php`。需要 PHP 8.0+。",
+  "config.checkOnSave.description": "保存契约、控制器、入口或模板 PHP 文件后自动检查。插件不会监听每次击键。",
+  "config.debounceMs.description": "合并连续文件变更事件的去抖时间（毫秒）。",
+  "config.timeoutMs.description": "单次 PHP 调用（检查、同步与预检）的超时时间（毫秒）。",
+  "config.maxOutputBytes.description": "单次 PHP 调用保留的 stdout/stderr 字节上限；超出时终止该次调用并报告错误。",
+  "config.outputFormat.description": "`tools/view-contracts.php --check` 的输出协议。`auto` 在工具声明 `view-contracts-json:v1` 时使用结构化 JSON，否则使用文本。",
+  "config.outputFormat.auto": "工具支持时使用结构化 JSON，否则使用文本输出。",
+  "config.outputFormat.text": "始终使用旧版文本输出与消息解析。",
+  "config.outputFormat.json": "始终请求 `--format=json`（工具必须支持结构化输出）。"
+}
