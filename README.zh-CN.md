@@ -1,184 +1,230 @@
 # View Contracts · 模板契约守卫
 
-一个零运行时依赖的轻量 VS Code 扩展，用于让 PHP MVC 的视图输入契约、控制器 `View::render()` 传参和生成的 `@var` 提示块保持同步。它不在 JavaScript 里重复实现 PHP 解析器，而是调用项目自带的 `tools/view-contracts.php --check/--sync`；当工具声明支持时，也可读取结构化 JSON 输出。
+一个轻量的 VS Code 扩展，用于让 PHP MVC 视图输入契约、控制器 `View::render()` 传参和生成的 `@var` 提示块保持同步。
+
+从 **0.3.0** 开始，每个项目由**插件生成的一个文件** `.view-contracts.json` 统一管理：契约直接内联在该文件中，同时描述源码与模板所在位置。项目不再需要固定的 `config/view-contracts.php` + `tools/view-contracts.php` + `templates/` + `src/Controllers/` + `public/index.php` 布局。检查器**随插件分发**（零运行时 npm 依赖），项目也不需要再保留 `tools/view-contracts.php`。
 
 [English](README.md) · [协议说明](docs/PROTOCOL.md) · [验证记录](VALIDATION.md)
 
 ## 功能
 
-- **保存与外部变更时检查**：保存契约、控制器、入口或模板 PHP 文件后运行 `tools/view-contracts.php --check`，文件 watcher 同样会触发。
-- **Problems 诊断**：漏传/多传顶层键、未登记视图、重复键、无对应 render 的契约以及过期/缺失的 `@var` 提示块，定位到控制器调用行、模板标记或契约文件。错误码：`VC000`（环境）、`VC001`（工具错误）、`VC101`–`VC105`（契约错误）、`VC201`/`VC202`（提示块警告）。
-- **状态栏**：汇总所有已发现应用的结果；点击即可检查全部。tooltip 列出每个应用的摘要与最近一次耗时。
-- **CodeLens**：`View::render()` 上方显示契约状态并可打开模板；模板顶部显示 `@var` 提示块状态。
-- **Quick Fix**：同步当前应用过期/缺失的提示块，或打开契约清单。只有显式同步会写文件，且工具只替换标记区内的生成块。
-- **多应用**：自动发现每个工作区根目录及其一级子目录中的全部契约应用。每个应用有独立的 PHP 预检、指纹缓存与单飞队列；全局串行队列保证同一时刻最多一个 PHP 子进程。
-- **PHP 选择与回退**：配置路径 → 项目自带 PHP → PATH 的 `php`。每个候选都会执行 `PHP_VERSION_ID >= 80000` 预检；路径无效、无法启动或版本过低时会继续尝试下一个候选。
-- **可配置限制**：超时、输出缓冲上限和输出协议均可设置。
-- **中英文界面**：跟随 VS Code 显示语言。菜单与设置文案使用 `package.nls*.json`，运行时文案使用 `lib/i18n.js`；输出通道日志保持英文，方便反馈问题。
+- **单项目文件**：`.view-contracts.json` 内联 `contracts.views/layouts/partials`，并记录相对于项目根目录的 `sources`、`templates` 以及可选的 `templateFiles`。
+- **初始化命令**：**View Contracts: Initialize Project (.view-contracts.json)**。旧版项目会把 PHP 契约导出到清单；其他项目会探测常见源码/模板目录并生成清单。
+- **内置检查器**：校验与 `--sync` 使用随插件分发的 `companion/tools/view-contracts.php`，项目无需自带工具。
+- **旧布局兼容**：仍有 `config/view-contracts.php` 与 `templates/` 的项目无需清单也可识别和检查；同时存在时以清单为准。
+- **Problems 诊断**：漏传/多传顶层键、未登记视图、重复键、无对应 render 的契约以及过期/缺失的 `@var` 提示块，定位到源码行、模板标记或项目文件。错误码：`VC000`（环境）、`VC001`（检查器错误）、`VC101`–`VC105`（契约错误）、`VC201`/`VC202`（提示块警告）。
+- **状态栏、CodeLens、Quick Fix**：汇总状态；render 调用显示契约状态；模板文件显示提示块状态；过期提示由显式同步修复。
+- **多项目**：发现每个工作区根目录及其一级子目录中的所有清单项目或旧布局项目。
+- **PHP 选择与回退**：配置路径 → 项目自带 PHP → PATH 的 `php`，都会预检 PHP 8.0+。
+- **中英文界面**：跟随 VS Code 显示语言。
 
 ## 环境要求
 
 - VS Code **1.85 或更新版本**。
-- 运行扩展宿主的机器上有 **PHP CLI 8.0+**（默认启用 tokenizer 扩展）；不需要数据库和 Web 服务。
-- 应用符合契约工具布局：`config/view-contracts.php`、`tools/view-contracts.php`、`templates/`、`src/Controllers/`（顶层控制器）以及 `public/index.php`。
+- 运行扩展宿主的机器上有 **PHP CLI 8.0+**（默认启用 tokenizer 扩展）；不需要数据库或 Web 服务。
+- 项目包含 `.view-contracts.json` 清单，或使用旧布局：`config/view-contracts.php` + `templates/`。
 
-扩展是工作区扩展（`extensionKind: workspace`）。在 Remote-SSH、WSL、Dev Containers 或 Codespaces 中，它运行在远端扩展宿主，因此 **PHP 必须装在远端**。不支持虚拟工作区。由于检查会执行项目内的 PHP 工具（并可能使用项目自带的 PHP），未信任工作区（Restricted Mode）中有意禁用本扩展。
+扩展是工作区扩展（`extensionKind: workspace`）。在 Remote-SSH、WSL、Dev Containers 或 Codespaces 中运行在远端扩展宿主，因此 PHP 必须装在远端。不支持虚拟工作区。未信任工作区中有意禁用，因为检查会运行 PHP 并读取项目契约文件。
 
 ## 安装
-
-VSIX 是构建产物，不纳入 Git；本地构建并安装：
 
 ```powershell
 npm install
 npm run package:vsix
-code --install-extension .\view-contracts-0.2.0.vsix
+code --install-extension .\view-contracts-0.3.0.vsix
 ```
 
-安装后重新加载 VS Code。开发时可在 VS Code 中打开本目录并按 `F5` 启动扩展开发宿主。
+安装后重新加载 VS Code。开发时在本目录按 `F5`。
 
 ## 快速开始
 
-1. 应用已有契约工具（协议见 [docs/PROTOCOL.md](docs/PROTOCOL.md)），或把 `companion/tools/view-contracts.php` 复制为应用的 `tools/view-contracts.php`。配套实现保留原有文本输出，并新增 `--format=json`。
-2. 打开应用根目录，或包含该应用的父目录作为工作区。扩展会发现工作区根目录及其下一级中的全部契约应用。
-3. 保存契约/控制器/模板文件，或运行 **View Contracts: Check View Contracts**。外部修改也会被 watcher 捕获。
-4. 修改 `config/view-contracts.php` 后运行 **Sync View Contracts (@var hint blocks)**，只更新模板里的生成提示块；随后 Intelephense 即可使用新的 `@var` 类型。
+1. 打开 PHP 项目，或包含该项目的父目录。
+2. 在命令面板运行 **View Contracts: Initialize Project (.view-contracts.json)**。工作区包含多个项目时会询问目标目录。
+   - **旧版项目**（`config/view-contracts.php` + `templates/`）：命令把已有契约导出到清单，并同步一次提示块，使生成标记切换为清单版措辞。旧 PHP 配置不会被删除，可作为备份保留或之后自行移除。
+   - **其他布局**：命令探测常见模板目录和源码路径，生成契约组为空的清单；之后请在 `.view-contracts.json` 中填写契约。
+3. 保存契约/源码/模板文件，或运行 **View Contracts: Check View Contracts**。
+4. 修改契约后运行 **View Contracts: Sync View Contracts (@var hint blocks)**。同步只写入 `view-contracts:start` 与 `view-contracts:end` 标记之间的生成块。
+
+已有清单的项目会被自动发现，无需再次初始化。
+
+## 项目清单
+
+类似 Laravel 布局的 `.view-contracts.json` 示例：
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "my-shop",
+  "contracts": {
+    "views": {
+      "dashboard": {
+        "pageTitle": "string",
+        "greeting": "string",
+        "stats": "array{books:int,lowStock:int}"
+      },
+      "books/index": {
+        "pageTitle": "string",
+        "books": "list<array{id:int,title:string}>",
+        "keyword": "string"
+      }
+    },
+    "layouts": {
+      "layouts/app": {
+        "pageTitle": "string",
+        "content": "string"
+      }
+    },
+    "partials": {}
+  },
+  "sources": [
+    "app/Http/Controllers",
+    "routes/web.php"
+  ],
+  "templates": [
+    "resources/views"
+  ],
+  "templateFiles": {}
+}
+```
+
+- `contracts` — 内联契约组。`views`、`layouts`、`partials` 均可省略（视为空）。每个契约把变量名映射到 PHPDoc 类型字符串。
+- `sources` — 相对于项目根目录的目录（递归扫描 `.php`）和/或单个 PHP 文件，用于查找字面量 `View::render('名称', [...])` 调用。
+- `templates` — 模板根目录（相对项目根目录）。契约 `books/index` 解析为 `<root>/books/index.php`。
+- `templateFiles` — 可选的显式映射，用于不符合根目录+名称规则的模板，例如 `{ "dashboard": "views/home.php" }`。
+- 所有路径必须位于项目内：绝对路径和 `..` 会被拒绝。`templateFiles` 优先于 `templates`。
+
+扩展按同一清单监听和计算指纹：清单本身、解析出的模板文件，以及源码目录下所有 PHP 文件。扩展只会写入清单（仅在运行初始化命令时）和生成的提示块（仅在显式同步/迁移时）。
 
 ## 设置
 
-所有设置的作用域均为 `window`。
+所有设置作用域均为 `window`。
 
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `viewContracts.appRoot` | `[]` | 可选：应用根目录或根目录数组（为兼容旧配置也接受单个字符串）。留空时自动发现每个工作区根目录及其一级子目录中的所有契约应用。 |
-| `viewContracts.phpPath` | `""` | 可选：PHP 可执行文件；同目录存在 `php.ini` 时自动以 `-c` 传入。路径无效或版本过低时回退到项目自带 PHP 与 PATH。 |
+| `viewContracts.appRoot` | `[]` | 可选：项目根目录或根目录数组。留空时自动发现每个工作区根目录及其一级子目录中的全部清单/旧布局项目。 |
+| `viewContracts.phpPath` | `""` | 可选：PHP 可执行文件；同目录存在 `php.ini` 时以 `-c` 传入。无效或版本过低时回退到项目自带 PHP 与 PATH。 |
 | `viewContracts.checkOnSave` | `true` | 保存相关 PHP 文件后自动检查。 |
-| `viewContracts.debounceMs` | `180` | 合并连续文件事件的去抖时间（0–2000 ms）。 |
-| `viewContracts.timeoutMs` | `8000` | 单次 PHP 调用（含预检）的超时时间（1000–120000 ms）。 |
+| `viewContracts.debounceMs` | `180` | 文件事件去抖时间（0–2000 ms）。 |
+| `viewContracts.timeoutMs` | `8000` | 单次 PHP 调用（含预检）的超时（1000–120000 ms）。 |
 | `viewContracts.maxOutputBytes` | `1048576` | 单次 PHP 调用的 stdout/stderr 字节上限（16 KiB–16 MiB）。 |
-| `viewContracts.outputFormat` | `auto` | `auto` 在工具源码包含 `view-contracts-json:v1` 能力标记时使用 JSON；`text` 强制旧文本解析；`json` 强制 `--format=json`。 |
 
-## 多根工作区与多应用
+0.3.0 移除了 `viewContracts.outputFormat`：内置检查器始终以 `--format=json` 被调用。检查器的文本输出仍可供独立 CLI 使用。
 
-- 未配置 `viewContracts.appRoot` 时，会检查每个工作区文件夹本身及其一级子目录中的全部契约应用。若工作区文件夹本身就是一个契约应用，则不再扫描它的子目录。
-- 配置了根目录时，只检查配置的路径；相对路径相对第一个工作区文件夹解析。
-- 状态栏汇总所有应用：错误优先于警告；多个应用全部正常时显示 `View Contracts (N)`。
-- 不带参数的命令会检查或同步全部应用；模板 CodeLens 和 Quick Fix 会传入所属应用根目录，因此定向同步只影响该应用。
-- 设置按窗口共享，同一窗口内的多个应用使用相同的 PHP 路径和限制；不同应用需要不同设置时请分窗口打开。
+## 多项目
 
-## PHP 预检与回退
+- 未配置 `viewContracts.appRoot` 时，会检查每个工作区文件夹本身及其一级子目录。若文件夹本身是项目，则不再继续向下扫描。
+- 配置了根目录时只检查配置路径；相对路径相对第一个工作区文件夹解析。
+- 每个项目有独立的预检、指纹缓存与检查队列；全局串行队列保证同一时刻最多一个 PHP 进程。
+- 不带参数的命令作用于所有项目；模板 CodeLens 和 Quick Fix 会传入所属项目根目录，定向同步只影响该项目。
 
-候选顺序：
+## PHP 预检
 
-1. `viewContracts.phpPath`（若设置）；
-2. `../tools/php/php.exe`（Windows）或 `../tools/php/php`（其他平台）；
-3. `tools/php/php.exe` 或 `tools/php/php`；
-4. PATH 中的 `php`。
+候选顺序：`viewContracts.phpPath` → `../tools/php/php(.exe)` → `tools/php/php(.exe)` → PATH 的 `php`。激活和配置变更时用 `php -r "echo PHP_VERSION_ID;"` 各探测一次；存在同目录 `php.ini` 时自动传入。全部不可用时会生成 `VC000` 诊断列出每次尝试；安装好 PHP 后点击状态栏会重新预检。
 
-激活和配置变更时，每个候选会执行一次 `php -r "echo PHP_VERSION_ID;"`；第一个能启动且版本不低于 8.0 的运行时会被使用。失败和版本过低的信息记录在状态栏 tooltip 中；若全部候选不可用，会生成 `VC000` 诊断并列出每次尝试。安装好可用的 PHP 后，点击状态栏或运行检查会重新预检。存在同目录 `php.ini` 时自动以 `-c` 传入。
+## 内置检查器与协议
 
-## 输出协议
+`companion/tools/view-contracts.php` 随 VSIX 分发，也可独立运行：
 
-### 旧版文本（现有工具默认）
+```powershell
+# 清单项目
+php companion/tools/view-contracts.php --project path\.view-contracts.json --check --format=json
+php companion/tools/view-contracts.php --project path\.view-contracts.json --sync
 
-插件调用 `--check`，解析既有的英文消息（`STALE`、`MISSING`、`view "..." is missing contract data keys`、`View::render(...) passes undeclared data keys` 等）。诊断行号由契约名和模板标记推断。
+# 旧布局项目（config/view-contracts.php + templates/）
+php companion/tools/view-contracts.php --root path --check --format=json
+php companion/tools/view-contracts.php --root path --sync
 
-### 结构化 JSON（可选）
-
-当 `tools/view-contracts.php` 包含字面量能力标记 `view-contracts-json:v1`，或 `outputFormat` 设为 `json` 时，插件调用：
-
-```text
-php tools/view-contracts.php --check --format=json
+# 导出旧版契约 JSON（初始化命令使用）
+php companion/tools/view-contracts.php --root path --dump-contracts
 ```
 
-JSON 中每个问题都带 `code`、`severity`、`file`、从 1 开始计数的 `line`、`template` 以及结构化的 `missing`/`extra` 键列表，诊断不再依赖英文消息正则。完整 schema 见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。`companion/tools/view-contracts.php` 同时实现两种协议；在已测试项目上，其文本输出与原工具一致。
+检查器输出 schemaVersion 1 JSON，每个问题包含 `code`、`severity`、`file`、从 1 起始的 `line`、`template`、`missing`/`extra` 键列表。完整 schema、能力标记、文本兼容与错误行为见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。把检查器复制到项目 `tools/` 是可选的，仅用于 CLI/CI。
 
-`viewContracts.outputFormat` 可强制使用 `text` 或 `json`，用于调试或能力标记不常规的工具。
+把检查器复制为 `<project>/tools/view-contracts.php` 且不带 `--root`/`--project` 运行时，它会自动探测 `<project>/.view-contracts.json`；没有清单时回退到旧布局模式。旧布局模式也把带有清单版标记措辞的模板视为已同步，因此迁移后 `php tools/view-contracts.php --check/--sync` 仍然可用。
 
-## 本地化
-
-清单文案位于 `package.nls.json`（英文，默认）和 `package.nls.zh-cn.json`。运行时文案位于 `lib/i18n.js`：当 `vscode.env.language` 以 `zh` 开头时使用简体中文，否则使用英文。输出通道日志和 PHP 工具自身输出保持英文，便于在 issue 中共享。
+清单模式生成的提示标记为 `/* view-contracts:start — generated; edit .view-contracts.json */`；旧布局项目保持旧标记措辞。初始化命令会同步一次迁移后的旧模板，使标记与清单一致。
 
 ## 性能设计
 
-- 不监听 `onDidChangeTextDocument`：**每次击键零扩展回调**。
-- 文件事件去抖（默认 180 ms）；编辑器保存使用 120 ms 延迟。
-- 每个应用基于 stat 指纹（路径、mtime、ctime、size）缓存；关注文件未变化时直接复用上次结果，不启动 PHP。
-- 全局串行队列限制 PHP 子进程数量；每个应用内部检查期间的新事件合并为一次后续检查。
-- 预检只在激活/配置变更时对每个应用增加一次短 PHP 调用，不会在每次检查时重复。
-- CodeLens 仅对可见且相关的文档按需生成。
+- 不监听 `onDidChangeTextDocument`：每次击键零扩展回调。
+- watcher 去抖（默认 180 ms）；保存使用 120 ms 延迟。
+- stat 指纹（清单、解析出的模板、源码 PHP 文件）在无相关变更时跳过 PHP。
+- 所有项目与同步之间串行执行 PHP；单个项目把事件合并为一次待执行检查。
+- 预检只在激活/配置变更时对每个项目执行一次短 PHP 调用，不在每次检查时重复。
 
-本机测量（Windows、VS Code 1.151.1、Node 24.22.3，项目自带 PHP 8.3.37 走文本协议，夹具 PATH PHP 8.5.12 走 JSON 协议）：
+本机测量（Windows、VS Code 1.151.1、Node 24.22.3；真实项目用自带 PHP 8.3.37，夹具用 PATH PHP 8.5.12）：
 
-- 旧文本项目五次 `--check` 采样：中位 **98.3 ms**（96.3–99.7 ms）；JSON 夹具五次检查：中位 **109.9 ms**（107.7–124.8 ms）。
-- 启动预检：**88 ms**（自带 PHP）、**121 ms**（PATH PHP 8.5.12）。
-- 80 文件项目指纹：30 次采样中位 **1.61 ms**。
-- Extension Host 首次检查：旧文本项目 **141.3 ms**，JSON 夹具 **157–168 ms**。
+- `--check` 中位：迁移为清单后的真实项目 **60.2 ms**（18 模板、15 个 render 调用）；清单夹具 **69.8 ms**；旧布局夹具 **69.3 ms**。
+- 启动预检：真实项目自带 PHP **52.9 ms**；夹具 **71–77 ms**。
+- 指纹中位：**0.36–0.53 ms**。
+- Extension Host 首次检查：清单/旧布局夹具与真实项目合计 **75.6–133.5 ms**。
 
-绝对数值因机器而异；完整样本见 [VALIDATION.md](VALIDATION.md)。
+样本与测试矩阵见 [VALIDATION.md](VALIDATION.md)。
 
 ## 命令
 
-- **View Contracts: Check View Contracts**：检查全部发现的应用（模板 CodeLens 调用时只检查所属应用）。只读。
-- **View Contracts: Sync View Contracts (@var hint blocks)**：运行 `--sync`；这是唯一的写操作。
-- **View Contracts: Open View Contract Definition (config/view-contracts.php)**：打开当前应用的契约。
+- **Check View Contracts** — 检查全部已发现项目（模板 CodeLens 调用时只检查所属项目）。只读。
+- **Sync View Contracts (@var hint blocks)** — 运行检查器 `--sync`；唯一的写操作。
+- **Open View Contract Definition (.view-contracts.json or legacy config)** — 打开当前项目的清单或旧版配置。
+- **Initialize Project (.view-contracts.json)** — 生成清单；存在旧版契约时一并迁移。
 
 ## 验证与 CI
 
-仓库包含自包含夹具应用和 GitHub Actions 工作流（`.github/workflows/ci.yml`）：
-
-- **跨平台矩阵**：Ubuntu、macOS、Windows × PHP 8.0/8.3，运行 `npm test` 与 `npm run test:project`（使用真实配套 PHP 工具的夹具集成）。
-- **VS Code Extension Host 任务（Ubuntu，xvfb）**：正常路径、watcher/Quick Fix/诊断错误路径，以及双应用工作区测试。
-
-本地验证覆盖单元测试、夹具与真实项目集成、文本/JSON 两种协议的 Extension Host 测试、多应用、无效 `phpPath` 回退、VSIX 打包与安装。详见 [VALIDATION.md](VALIDATION.md)。
+- **跨平台矩阵**：Ubuntu、macOS、Windows × PHP 8.0/8.3；运行 `npm test` 与 `npm run test:project`（清单夹具、旧布局夹具、CRLF 回归、文本模式兼容）。
+- **VS Code Extension Host 任务（Ubuntu，xvfb）**：正常路径、watcher/Quick Fix/诊断错误路径、双项目工作区、初始化/迁移流程。
+- 本地还验证了真实书店项目的旧布局与清单模式、VSIX 打包与隔离安装。
 
 ## 开发
 
 ```powershell
 npm install
-npm test                       # 17 个核心单元测试
-npm run test:project           # 夹具集成（JSON + 旧文本兼容）
+npm test                       # 20 个核心单元测试
+npm run test:project           # 清单 + 旧布局夹具、CRLF、文本兼容
 npm run test:vscode            # Extension Host：正常路径
 npm run test:vscode:errors     # Extension Host：watcher、Quick Fix、控制器漂移
-npm run test:vscode:multi      # Extension Host：两个契约应用
-npm run package:vsix           # 生成 view-contracts-0.2.0.vsix
+npm run test:vscode:multi      # Extension Host：两个项目
+npm run test:vscode:init       # Extension Host：初始化/迁移
+npm run package:vsix           # 生成 view-contracts-0.3.0.vsix
 ```
 
 测试环境变量：
 
 | 变量 | 作用 |
 | --- | --- |
-| `VIEW_CONTRACTS_TEST_PROJECT` | 可选：要测试的现有应用。正常测试按只读处理；错误路径测试会先复制到临时目录。省略时使用内置夹具。 |
-| `VIEW_CONTRACTS_TEST_PHP` | 可选：写入夹具设置的 PHP 可执行文件。省略时使用 PATH 中的 PHP。 |
-| `VSCODE_EXECUTABLE_PATH` | 可选：Extension Host 测试使用的 VS Code 可执行文件。省略时由 `@vscode/test-electron` 解析/下载 VS Code。 |
-| `VIEW_CONTRACTS_TEST_FORMAT` | 可选：夹具测试强制 `text` 或 `json`。 |
+| `VIEW_CONTRACTS_TEST_PROJECT` | 可选：现有项目。普通套件按只读处理；错误路径和初始化套件对指定项目写入时需注意（初始化套件会真正写入清单与提示标记）。 |
+| `VIEW_CONTRACTS_TEST_FIXTURE` | 夹具套件使用 `manifest`（默认）或 `legacy`。 |
+| `VIEW_CONTRACTS_TEST_PHP` | 可选：写入夹具设置的 PHP 可执行文件。 |
+| `VSCODE_EXECUTABLE_PATH` | 可选：Extension Host 测试使用的 VS Code 可执行文件；省略时由 `@vscode/test-electron` 解析/下载。 |
 
 ## 目录结构
 
 ```text
 vscode-view-contracts/
-├── extension.js                 VS Code 适配层：应用、watcher、诊断、CodeLens、命令
-├── lib/core.js                  纯 Node 核心：发现、PHP 预检、CLI、指纹、解析
+├── extension.js                 VS Code 适配层：项目、watcher、诊断、CodeLens、初始化
+├── lib/core.js                  纯 Node 核心：清单、布局探测、PHP 预检、指纹
 ├── lib/i18n.js                  英文 / 简体中文运行时文案
-├── companion/tools/view-contracts.php   参考契约工具（文本 + --format=json）
-├── docs/PROTOCOL.md             结构化输出协议
+├── companion/tools/view-contracts.php   内置检查器（清单+旧布局，JSON+文本）
+├── docs/PROTOCOL.md             清单与检查器协议
 ├── test/
-│   ├── core.test.js             不依赖 VS Code 的单元测试
-│   ├── project.integration.js   夹具或指定项目的 CLI 集成
-│   ├── fixtures/app/            自包含契约应用夹具
-│   ├── run-vscode-*.js          Extension Host 运行器
-│   └── vscode-*.js              Extension Host 测试套件
+│   ├── core.test.js             单元测试
+│   ├── project.integration.js   两种夹具的 CLI 集成
+│   ├── fixtures/app/            旧布局夹具
+│   ├── fixtures/manifest-app/   非标准布局的清单夹具
+│   ├── run-vscode-*.js / vscode-*.js   Extension Host 运行器与套件
 ├── package.nls*.json            清单本地化
 └── .github/workflows/ci.yml     跨平台 CI
 ```
 
 ## 已知边界
 
-- 扩展是契约守卫与 `@var` 提示同步工具，不替代 Intelephense/PHPStan 的类型检查。
-- 契约工具只扫描顶层 `src/Controllers/*.php` 与 `public/index.php`；嵌套控制器或其他目录结构需要修改工具本身。
-- 旧文本解析仍依赖工具的英文消息；采用能力标记的结构化输出可去除这一依赖。
-- 激活/配置变更时的 PHP 预检会为每个应用多启动一个进程；在较慢或远程文件系统上会增加明显启动延迟。
-- 大型项目每次变更仍会完整运行一次 PHP 检查；需要时可提高 `timeoutMs`/`maxOutputBytes`。没有部分/增量检查，新的变更也不会取消正在运行的 PHP 进程。
-- 多根工作区支持发现和检查，但设置按窗口共享，不能按工作区文件夹分别配置。
+- `View::render('名称', [...])` 必须是静态调用，模板名和数据键为字符串字面量。本版本改变的是项目布局适配，不是 render 调用 API。
+- 契约存放在 JSON 中，PHPDoc 类型是字符串。PHP 表达式、类常量或 PHP 契约文件中的计算类型在迁移时会被求值并固化（初始化命令导出已求值的 PHP 数组）。
+- 模板文件必须是 `.php`；模板名必须匹配 `[a-z0-9][a-z0-9_/-]*`。
+- 清单路径必须相对项目根目录，且不能通过 `..` 或绝对路径逃出项目。
+- 对非旧布局项目，初始化生成的契约组为空，需要自行填写；旧布局项目会迁移已有契约。
+- 旧布局模式仍只扫描顶层 `src/Controllers/*.php` 与 `public/index.php`；清单的 `sources` 目录会递归扫描。
+- 每个项目根目录一个清单。设置仍按窗口共享，不能按项目分别配置。
+- 扩展是契约守卫与提示同步工具，不替代 Intelephense/PHPStan 的类型检查；大型项目每次变更仍完整运行一次 PHP 检查。
 
 ## 许可证
 

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const vscode = require('vscode');
 const core = require('../lib/core');
+const { projectPaths } = require('./fixture');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -31,6 +32,7 @@ async function viewLenses(uri) {
 async function run() {
     const root = process.env.VIEW_CONTRACTS_TEST_PROJECT;
     assert.ok(root, 'test project path must be provided');
+    const paths = projectPaths(root);
     const extension = vscode.extensions.getExtension('local.view-contracts');
     assert.ok(extension, 'development extension should be discoverable');
     const api = await extension.activate();
@@ -42,6 +44,7 @@ async function run() {
     }, 15000, 'initial contract check');
     assert.equal(snapshot.apps.length, 1, 'single fixture/supplied project should yield one app');
     assert.equal(snapshot.appRoot.toLowerCase(), path.resolve(root).toLowerCase());
+    assert.equal(snapshot.apps[0].project.kind, paths.kind);
     assert.ok(snapshot.preflight && snapshot.preflight.ok, JSON.stringify(snapshot.preflight));
     assert.ok(snapshot.preflight.versionId >= core.MIN_PHP_VERSION_ID);
     assert.ok(snapshot.php && snapshot.php.command);
@@ -49,7 +52,7 @@ async function run() {
     assert.match(snapshot.lastResult.summary, /\d+ templates up to date; \d+ View::render calls matched/);
     assert.match(snapshot.statusText, /View Contracts/);
     assert.equal(snapshot.lastResult.durationMs < sectionTimeout(), true, 'initial check should be quick');
-    assert.equal(snapshot.structured, core.supportsStructuredOutput(root), 'auto format should follow the tool capability marker');
+    assert.equal(snapshot.structured, true, 'the extension should always use the bundled JSON checker');
 
     const ownDiagnostics = vscode.languages.getDiagnostics()
         .flatMap(([, list]) => list)
@@ -66,13 +69,13 @@ async function run() {
     assert.equal(checked.status, 'ok');
     assert.equal(core.fingerprint(root), beforeFingerprint, 'check command must remain read-only');
 
-    const controller = await vscode.workspace.openTextDocument(path.join(root, 'src', 'Controllers', 'DashboardController.php'));
+    const controller = await vscode.workspace.openTextDocument(vscode.Uri.file(paths.controllerAbsolute));
     await vscode.window.showTextDocument(controller, { preview: true });
     const controllerLenses = await viewLenses(controller.uri);
     assert.ok(controllerLenses.some((lens) => String(lens.command.title).includes('dashboard')), 'controller CodeLens should show the view contract');
     assert.ok(controllerLenses.every((lens) => lens.command.command === 'viewContracts.openTemplate'), 'controller CodeLens should open the template');
 
-    const template = await vscode.workspace.openTextDocument(path.join(root, 'templates', 'dashboard.php'));
+    const template = await vscode.workspace.openTextDocument(vscode.Uri.file(paths.templateAbsolute));
     await vscode.window.showTextDocument(template, { preview: true });
     const templateLenses = await viewLenses(template.uri);
     assert.ok(templateLenses.some((lens) => lens.command.command === 'viewContracts.check' && String(lens.command.title).includes('@var')), 'clean template should show synced hint state');
@@ -84,6 +87,7 @@ async function run() {
 
     console.log('VSCODE_INTEGRATION_OK ' + JSON.stringify({
         appRoot: snapshot.appRoot,
+        projectKind: paths.kind,
         php: snapshot.php.command,
         phpVersion: snapshot.preflight.version,
         outputProtocol: snapshot.structured ? 'json' : 'text',

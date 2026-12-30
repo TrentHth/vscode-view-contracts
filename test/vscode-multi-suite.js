@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 const core = require('../lib/core');
+const { projectPaths } = require('./fixture');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -53,7 +54,7 @@ async function run() {
 
     const appA = roots.find((root) => root.toLowerCase().endsWith('app-a'));
     const appB = roots.find((root) => root.toLowerCase().endsWith('app-b'));
-    const templateA = path.join(appA, 'templates', 'dashboard.php');
+    const templateA = projectPaths(appA).templateAbsolute;
     const original = fs.readFileSync(templateA, 'utf8');
     const uriA = vscode.Uri.file(templateA);
     try {

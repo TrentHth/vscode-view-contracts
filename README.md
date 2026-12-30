@@ -1,47 +1,99 @@
 # View Contracts · Template Contract Guard
 
-A lightweight, zero-runtime-dependency VS Code extension that keeps PHP MVC view input contracts, controller render payloads and generated `@var` hint blocks in sync. It does not re-implement a PHP parser in JavaScript: it calls the project's own `tools/view-contracts.php --check/--sync`, and can consume a structured JSON protocol when the tool advertises it.
+A lightweight VS Code extension that keeps PHP MVC view input contracts, controller `View::render()` payloads and generated `@var` hint blocks in sync.
+
+Starting with **0.3.0**, a project is managed by **one generated file**: `.view-contracts.json`. It contains the contracts inline and describes where source files and templates live, so a project no longer needs the fixed `config/view-contracts.php` + `tools/view-contracts.php` + `templates/` + `src/Controllers/` + `public/index.php` layout. The checker ships **inside the extension** (zero runtime npm dependencies), so projects do not need a local `tools/view-contracts.php` either.
 
 [简体中文](README.zh-CN.md) · [Protocol](docs/PROTOCOL.md) · [Validation](VALIDATION.md)
 
 ## Features
 
-- **Check on save and on external file changes**: runs `tools/view-contracts.php --check` for contract, controller, entry and template PHP files.
-- **Problems diagnostics**: missing/extra render keys, undeclared views, duplicate keys, orphan contracts and stale/missing `@var` hint blocks are reported on the controller call line, template marker or contract file. Codes: `VC000` (environment), `VC001` (tool error), `VC101`–`VC105` (contract errors), `VC201`/`VC202` (hint-block warnings).
-- **Status bar**: aggregated result for all detected apps; click to check everything. The tooltip lists each app, its summary and the last check duration.
-- **CodeLens**: render calls show their contract status and open the template; templates show their `@var` hint-block state.
-- **Quick Fix**: sync stale/missing hint blocks for the owning app, or open the contract definition. Sync is the only operation that writes files, and the tool rewrites only the marked hint block.
-- **Multiple apps**: discovers every contract app in each workspace folder and its immediate subfolders. Each app has its own PHP preflight, fingerprint cache and single-flight queue; a global serial queue keeps at most one PHP process running.
-- **Resilient PHP selection**: configured path → project-bundled PHP → `php` on PATH. Candidates are probed for `PHP_VERSION_ID >= 80000`; an invalid path, spawn failure or too-old runtime falls through to the next candidate.
-- **Configurable limits**: timeout, output buffer limit and output protocol are settings.
-- **English / Simplified Chinese UI**: follows the VS Code display language. Manifest strings use `package.nls*.json`; runtime strings use the tiny catalog in `lib/i18n.js`. CLI logs remain English.
+- **One project file**: `.view-contracts.json` holds `contracts.views/layouts/partials` and the project-relative `sources`, `templates` and optional `templateFiles`.
+- **Initialize command**: **View Contracts: Initialize Project (.view-contracts.json)** migrates a legacy project by exporting its PHP contracts into the manifest, or creates a starter manifest for any project by detecting common source/template directories.
+- **Bundled checker**: validation and `--sync` run the checker shipped in `companion/tools/view-contracts.php`; no project-side tool is required.
+- **Legacy compatibility**: projects with `config/view-contracts.php` and `templates/` are still detected and checked without a manifest. A manifest takes precedence when both exist.
+- **Problems diagnostics**: missing/extra render keys, undeclared views, duplicate keys, orphan contracts and stale/missing `@var` blocks are reported on the right source line, template marker or project file. Codes: `VC000` (environment), `VC001` (checker error), `VC101`–`VC105` (contract errors), `VC201`/`VC202` (hint warnings).
+- **Status bar, CodeLens, Quick Fix**: aggregated status; render calls show their contract status; template files show hint state; stale hints can be synced explicitly.
+- **Multiple projects**: discovers every manifest or legacy project at each workspace root and in its immediate subfolders.
+- **Resilient PHP selection**: configured path → bundled project PHP → `php` on PATH, each probed for PHP 8.0+.
+- **English / Simplified Chinese UI**, following the VS Code display language.
 
 ## Requirements
 
 - VS Code **1.85 or newer**.
 - **PHP CLI 8.0+** on the machine running the extension host, with the default tokenizer extension. No database or web server is needed.
-- An app using the contract-tool layout: `config/view-contracts.php`, `tools/view-contracts.php`, `templates/`, `src/Controllers/` (top-level controllers) and `public/index.php`.
+- Either a `.view-contracts.json` manifest, or a legacy project with `config/view-contracts.php` and `templates/`.
 
-The extension is a workspace extension (`extensionKind: workspace`). In Remote-SSH, WSL, Dev Containers or Codespaces it runs on the remote extension host, so PHP must be available **there**. Virtual workspaces are not supported. Untrusted workspaces are intentionally disabled (`untrustedWorkspaces.supported: false`) because checking executes the project's PHP tool and may use a project-local PHP runtime.
+The extension is a workspace extension (`extensionKind: workspace`). In Remote-SSH, WSL, Dev Containers or Codespaces it runs on the remote extension host, so PHP must be available there. Virtual workspaces are unsupported. Untrusted workspaces are intentionally disabled because checking runs PHP and reads project contract files.
 
 ## Installation
-
-Build and install the VSIX locally (the VSIX is a build artifact and is not committed):
 
 ```powershell
 npm install
 npm run package:vsix
-code --install-extension .\view-contracts-0.2.0.vsix
+code --install-extension .\view-contracts-0.3.0.vsix
 ```
 
-Then reload VS Code. For development, open this folder in VS Code and press `F5` to launch an Extension Development Host.
+Then reload VS Code. For development, open this folder in VS Code and press `F5`.
 
-## Getting started
+## Quick start
 
-1. Your app already uses the contract tool (the protocol is described in [docs/PROTOCOL.md](docs/PROTOCOL.md)) or you copy `companion/tools/view-contracts.php` into your app's `tools/view-contracts.php`. The companion implementation keeps the original text output and adds `--format=json`.
-2. Open the app folder, or its parent folder, as your workspace. The extension discovers the contract app(s) at the workspace root and one level below.
-3. Save a contract/controller/template file or run **View Contracts: Check View Contracts**. External changes are picked up by file watchers as well.
-4. Edit `config/view-contracts.php`, then run **Sync View Contracts (@var hint blocks)**. Only the generated hint block in each template is replaced. After sync, Intelephense can use the updated `@var` types.
+1. Open your PHP project, or a parent folder that contains it.
+2. Run **View Contracts: Initialize Project (.view-contracts.json)** from the Command Palette. It asks which project folder to use when the workspace contains several.
+   - For a **legacy project** (`config/view-contracts.php` + `templates/`), the command exports the existing contracts into the manifest and syncs the generated hint blocks once so their marker switches to the manifest wording. The old PHP config is left untouched; you may keep it as a backup or remove it later.
+   - For **other layouts**, the command detects common template roots and source paths and creates a manifest with empty contract groups. Add your contracts to `.view-contracts.json` afterwards.
+3. Save a contract, source or template file, or run **View Contracts: Check View Contracts**.
+4. Run **View Contracts: Sync View Contracts (@var hint blocks)** after changing contracts. Sync only writes the generated block between the `view-contracts:start` and `view-contracts:end` markers.
+
+Existing projects with a manifest are picked up automatically. You do not need to run Initialize again.
+
+## Project manifest
+
+Example `.view-contracts.json` for a Laravel-like layout:
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "my-shop",
+  "contracts": {
+    "views": {
+      "dashboard": {
+        "pageTitle": "string",
+        "greeting": "string",
+        "stats": "array{books:int,lowStock:int}"
+      },
+      "books/index": {
+        "pageTitle": "string",
+        "books": "list<array{id:int,title:string}>",
+        "keyword": "string"
+      }
+    },
+    "layouts": {
+      "layouts/app": {
+        "pageTitle": "string",
+        "content": "string"
+      }
+    },
+    "partials": {}
+  },
+  "sources": [
+    "app/Http/Controllers",
+    "routes/web.php"
+  ],
+  "templates": [
+    "resources/views"
+  ],
+  "templateFiles": {}
+}
+```
+
+- `contracts` — inline contract groups. `views`, `layouts` and `partials` are optional; missing groups are empty. Each contract maps variable names to PHPDoc type strings.
+- `sources` — project-relative directories (scanned recursively for `.php` files) and/or individual PHP files to scan for literal `View::render('name', [...])` calls.
+- `templates` — project-relative template root directories. Contract `books/index` resolves to `<root>/books/index.php`.
+- `templateFiles` — optional explicit map for templates that do not follow the root+name rule, e.g. `{ "dashboard": "views/home.php" }`.
+- All paths must stay inside the project: absolute paths and `..` segments are rejected. `templateFiles` wins over `templates`.
+
+Files are watched and fingerprinted through the same manifest: the manifest itself, resolved template files, and all PHP files under source directories. Adding a manifest and changing hint blocks are the only project edits made by the extension; initialization writes the manifest (and syncs migrated hint blocks) only when you run the command.
 
 ## Settings
 
@@ -49,136 +101,130 @@ All settings have `window` scope.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `viewContracts.appRoot` | `[]` | Optional app root or array of roots. A string is also accepted for compatibility. When empty, every contract app at each workspace root and in its immediate subfolders is discovered. |
-| `viewContracts.phpPath` | `""` | Optional PHP executable. A sibling `php.ini` is passed with `-c` when present. Falls back to bundled PHP and then PATH when the path is invalid or the runtime is too old. |
+| `viewContracts.appRoot` | `[]` | Optional project root or array of roots. When empty, every manifest/legacy project at each workspace root and in its immediate subfolders is discovered. |
+| `viewContracts.phpPath` | `""` | Optional PHP executable. Sibling `php.ini` is passed with `-c`. Invalid or too-old runtimes fall back to bundled PHP and PATH. |
 | `viewContracts.checkOnSave` | `true` | Check after saving a relevant PHP file. |
-| `viewContracts.debounceMs` | `180` | Debounce for merging file-change events (0–2000 ms). |
+| `viewContracts.debounceMs` | `180` | Debounce for file-change events (0–2000 ms). |
 | `viewContracts.timeoutMs` | `8000` | Timeout for each PHP invocation, including preflight (1000–120000 ms). |
 | `viewContracts.maxOutputBytes` | `1048576` | Stdout/stderr byte cap per PHP invocation (16 KiB–16 MiB). |
-| `viewContracts.outputFormat` | `auto` | `auto` uses JSON when the tool contains the `view-contracts-json:v1` capability marker; `text` forces legacy parsing; `json` forces `--format=json`. |
 
-## Multiple roots and multiple apps
+`viewContracts.outputFormat` was removed in 0.3.0: the bundled checker is always called with `--format=json`. The checker still supports text output for standalone CLI use.
 
-- With no `viewContracts.appRoot`, each workspace folder is inspected; every contract app found there is checked. If a workspace folder is itself a contract app, its subfolders are not scanned again.
-- Configured roots restrict discovery to those paths. Relative paths resolve against the first workspace folder.
-- Status bar text aggregates all apps: errors win over warnings, and a clean multi-app workspace shows `View Contracts (N)`.
-- Commands without arguments check or sync every app. Template CodeLens and Quick Fix pass their own app root, so a targeted sync only touches that app.
-- Settings are window-scoped and shared by the apps in that window. Open separate windows if different apps need different PHP paths or limits.
+## Multiple projects
 
-## PHP runtime preflight and fallback
+- With no `viewContracts.appRoot`, each workspace folder and its immediate children are checked. A folder that is itself a project stops the scan below it.
+- Configured roots restrict discovery to those paths; relative paths resolve against the first workspace folder.
+- Each project has its own preflight, fingerprint cache and check queue; a global serial queue keeps at most one PHP process running.
+- Commands without arguments operate on every project. Template CodeLens and Quick Fix pass their project root, so targeted sync touches only that project.
 
-Candidates are tried in this order:
+## PHP runtime preflight
 
-1. `viewContracts.phpPath` (if set);
-2. `../tools/php/php.exe` (Windows) or `../tools/php/php` (other platforms);
-3. `tools/php/php.exe` or `tools/php/php`;
-4. `php` on PATH.
+Candidates are tried in order: `viewContracts.phpPath`, `../tools/php/php(.exe)`, `tools/php/php(.exe)`, then `php` on PATH. Each is probed once at activation and after configuration changes with `php -r "echo PHP_VERSION_ID;"`. A sibling `php.ini` is passed when present. If none works, a `VC000` diagnostic lists every attempt; installing PHP and clicking the status bar re-runs preflight.
 
-Each candidate runs `php -r "echo PHP_VERSION_ID;"` once at activation and after configuration changes. The first runtime that starts and reports at least PHP 8.0 is used. Failures and old versions are recorded in the status-bar tooltip and, when no candidate works, in a `VC000` diagnostic listing every attempt. Clicking the status bar or running Check after installing a working PHP re-runs the preflight. A sibling `php.ini` is passed automatically when it exists.
+## Bundled checker and protocol
 
-## Output protocols
+`companion/tools/view-contracts.php` is shipped inside the VSIX and is also runnable standalone:
 
-### Legacy text (default for existing tools)
+```powershell
+# manifest project
+php companion/tools/view-contracts.php --project path\.view-contracts.json --check --format=json
+php companion/tools/view-contracts.php --project path\.view-contracts.json --sync
 
-The tool is called as `--check`. The extension parses the established English messages (`STALE`, `MISSING`, `view "..." is missing contract data keys`, `View::render(...) passes undeclared data keys`, and so on). Diagnostic lines are inferred from the contract name and the template marker.
+# legacy project (config/view-contracts.php + templates/)
+php companion/tools/view-contracts.php --root path --check --format=json
+php companion/tools/view-contracts.php --root path --sync
 
-### Structured JSON (optional)
-
-When `tools/view-contracts.php` contains the literal capability marker `view-contracts-json:v1` (or `outputFormat` is `json`), the extension calls:
-
-```text
-php tools/view-contracts.php --check --format=json
+# export legacy contracts as JSON (used by Initialize)
+php companion/tools/view-contracts.php --root path --dump-contracts
 ```
 
-The JSON payload carries `code`, `severity`, `file`, 1-based `line`, `template` and structured `missing`/`extra` key lists per issue, so diagnostics no longer depend on English message regexes. The full schema is in [docs/PROTOCOL.md](docs/PROTOCOL.md). The companion tool at `companion/tools/view-contracts.php` implements both protocols; its text output matches the original tool on the tested project.
+The checker prints schemaVersion 1 JSON with `code`, `severity`, `file`, 1-based `line`, `template`, `missing`/`extra` keys per issue; the full schema, capability marker, text compatibility and error behavior are in [docs/PROTOCOL.md](docs/PROTOCOL.md). Copying the checker into a project's `tools/` is optional and useful only for CLI/CI usage.
 
-`viewContracts.outputFormat` can force `text` or `json` for debugging or for tools with an unusual capability marker.
+When copied to `<project>/tools/view-contracts.php` and run without `--root`/`--project`, the checker auto-detects `<project>/.view-contracts.json`; without a manifest it falls back to legacy mode. Legacy mode also treats templates carrying the manifest marker wording as current, so `php tools/view-contracts.php --check/--sync` keeps working after migration.
 
-## Localization
-
-The manifest strings live in `package.nls.json` (English, default) and `package.nls.zh-cn.json`. Runtime strings live in `lib/i18n.js`; when `vscode.env.language` starts with `zh`, Simplified Chinese is used, otherwise English. The output-channel log and the PHP tool's own output stay English so logs are easy to share in issues.
+In manifest mode the generated hint marker is `/* view-contracts:start — generated; edit .view-contracts.json */`; legacy projects keep the old marker wording. Initialization syncs migrated legacy templates once so the marker matches the manifest wording.
 
 ## Performance design
 
-- No `onDidChangeTextDocument` listener: **zero extension callbacks per keystroke**.
-- Debounced file events (default 180 ms); editor saves use a 120 ms delay.
-- Per-app stat fingerprint (path, mtime, ctime, size) reuses the last result without starting PHP when nothing relevant changed.
-- One global serial queue for PHP processes across apps and syncs; new events for an app coalesce into one pending check.
-- Preflight adds one short PHP invocation per app at activation/configuration change; it is not repeated on every check.
-- CodeLens are generated only for visible, relevant documents.
+- No `onDidChangeTextDocument` listener: zero extension callbacks per keystroke.
+- Debounced watchers (default 180 ms); saves use a 120 ms delay.
+- Stat fingerprint (manifest, resolved templates, source PHP files) skips PHP when nothing relevant changed.
+- One PHP process at a time across projects and syncs; a project coalesces events into one pending check.
+- Preflight is one short PHP call per project at activation/configuration change, not per check.
 
-Local measurements on Windows with VS Code 1.151.1, Node 24.22.3 and PHP 8.3.37 (bundled, legacy text path) / PHP 8.5.12 (fixture, JSON path):
+Local measurements on Windows, VS Code 1.151.1, Node 24.22.3, PHP 8.3.37 (real project, bundled) and PHP 8.5.12 (PATH for fixtures):
 
-- Five `--check` samples on the legacy text project: median **98.3 ms** (96.3–99.7 ms); five JSON fixture checks: median **109.9 ms** (107.7–124.8 ms).
-- Startup preflight: **88 ms** (bundled PHP) and **121 ms** (PATH PHP 8.5.12).
-- Fingerprint over the 80-file project: median **1.61 ms**; 30 samples.
-- Extension Host initial check: **141.3 ms** on the legacy project, **157–168 ms** on the JSON fixture.
+- `--check` median: **60.2 ms** on the manifest-migrated real project (18 templates, 15 render calls), **69.8 ms** on the manifest fixture and **69.3 ms** on the legacy fixture.
+- Startup preflight: **52.9 ms** (real project bundled PHP), **71–77 ms** (fixtures).
+- Fingerprint median: **0.36–0.53 ms**.
+- Extension Host initial check: **75.6–133.5 ms** across manifest/legacy fixtures and real projects.
 
-Absolute numbers vary by machine; details and all samples are in [VALIDATION.md](VALIDATION.md).
+See [VALIDATION.md](VALIDATION.md) for the recorded samples and test matrix.
 
 ## Commands
 
-- **View Contracts: Check View Contracts** — check all detected apps (or the targeted app when called from a template CodeLens). Read-only.
-- **View Contracts: Sync View Contracts (@var hint blocks)** — run `--sync`; this is the only writing operation.
-- **View Contracts: Open View Contract Definition (config/view-contracts.php)** — open the contract for the current app.
+- **Check View Contracts** — check all detected projects (or the targeted project from a template CodeLens). Read-only.
+- **Sync View Contracts (@var hint blocks)** — run the checker with `--sync`; the only writing operation.
+- **Open View Contract Definition (.view-contracts.json or legacy config)** — open the active project's manifest or legacy config.
+- **Initialize Project (.view-contracts.json)** — create the manifest, migrating legacy contracts when present.
 
 ## Verification and CI
 
-The repository includes a self-contained fixture app and a GitHub Actions workflow (`.github/workflows/ci.yml`):
-
-- **Cross-platform matrix**: Ubuntu, macOS and Windows with PHP 8.0 and 8.3; runs `npm test` and `npm run test:project` (fixture integration using the real companion PHP tool).
-- **VS Code Extension Host job (Ubuntu, xvfb)**: normal path, watcher/Quick Fix/diagnostics error path, and a two-app workspace test.
-
-Local validation covered unit tests, fixture and supplied-project integration, Extension Host tests for both text and JSON protocols, multi-app handling, invalid-`phpPath` fallback, VSIX packaging and installation. See [VALIDATION.md](VALIDATION.md).
+- **Cross-platform matrix**: Ubuntu, macOS and Windows with PHP 8.0 and 8.3; `npm test` and `npm run test:project` (manifest fixture, legacy fixture, CRLF regression, text-mode compatibility).
+- **VS Code Extension Host job (Ubuntu, xvfb)**: normal path, watcher/Quick Fix/diagnostics error path, two-project workspace, and initialize/migration flow.
+- Local verification additionally covered the real bookstore project in legacy and manifest modes, VSIX packaging and isolated installation.
 
 ## Development
 
 ```powershell
 npm install
-npm test                       # 17 core unit tests
-npm run test:project           # fixture integration (JSON + legacy text compatibility)
+npm test                       # 20 core unit tests
+npm run test:project           # manifest + legacy fixtures, CRLF and text compatibility
 npm run test:vscode            # Extension Host: normal path
 npm run test:vscode:errors     # Extension Host: watcher, Quick Fix, controller drift
-npm run test:vscode:multi      # Extension Host: two contract apps
-npm run package:vsix           # build view-contracts-0.2.0.vsix
+npm run test:vscode:multi      # Extension Host: two projects
+npm run test:vscode:init       # Extension Host: initialize/migration
+npm run package:vsix           # build view-contracts-0.3.0.vsix
 ```
 
 Test environment variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `VIEW_CONTRACTS_TEST_PROJECT` | Optional existing app to test. Normal tests treat it read-only; error tests copy it to a temp folder first. Omit to use the bundled fixture. |
-| `VIEW_CONTRACTS_TEST_PHP` | Optional PHP executable written to the fixture's settings. When omitted, PHP comes from PATH in CI. |
-| `VSCODE_EXECUTABLE_PATH` | Optional VS Code executable for Extension Host tests. When omitted, `@vscode/test-electron` resolves/downloads VS Code. |
-| `VIEW_CONTRACTS_TEST_FORMAT` | Optional `text` or `json` override for fixture tests. |
+| `VIEW_CONTRACTS_TEST_PROJECT` | Optional existing project. Normal suites treat it read-only; error and initialize suites write only to temporary copies (initialize on a supplied project does write its manifest and hint markers). |
+| `VIEW_CONTRACTS_TEST_FIXTURE` | `manifest` (default) or `legacy` for fixture suites. |
+| `VIEW_CONTRACTS_TEST_PHP` | Optional PHP executable written to fixture settings. |
+| `VSCODE_EXECUTABLE_PATH` | Optional VS Code executable for Extension Host tests; otherwise `@vscode/test-electron` resolves/downloads VS Code. |
 
 ## Repository layout
 
 ```text
 vscode-view-contracts/
-├── extension.js                 VS Code adapter: apps, watches, diagnostics, CodeLens, commands
-├── lib/core.js                  Pure Node core: discovery, PHP probing, CLI, fingerprints, parsers
+├── extension.js                 VS Code adapter: projects, watchers, diagnostics, CodeLens, initialize
+├── lib/core.js                  Pure Node core: manifests, layout detection, PHP probing, fingerprints
 ├── lib/i18n.js                  English / Simplified Chinese runtime strings
-├── companion/tools/view-contracts.php   Reference contract tool (text + --format=json)
-├── docs/PROTOCOL.md             Structured output protocol
+├── companion/tools/view-contracts.php   Bundled checker (manifest + legacy, JSON + text)
+├── docs/PROTOCOL.md             Manifest and checker protocol
 ├── test/
-│   ├── core.test.js             Unit tests (no VS Code needed)
-│   ├── project.integration.js   Fixture or supplied-project CLI integration
-│   ├── fixtures/app/            Self-contained contract app used by tests and CI
-│   ├── run-vscode-*.js          Extension Host runners
-│   └── vscode-*.js              Extension Host suites
+│   ├── core.test.js             Unit tests
+│   ├── project.integration.js   CLI integration for both fixtures
+│   ├── fixtures/app/            Legacy-layout fixture
+│   ├── fixtures/manifest-app/   Nonstandard-layout manifest fixture
+│   ├── run-vscode-*.js / vscode-*.js   Extension Host runners and suites
 ├── package.nls*.json            Manifest localization
 └── .github/workflows/ci.yml     Cross-platform CI
 ```
 
 ## Known limits
 
-- This extension is a contract guard and `@var` hint sync helper; it does not replace Intelephense or PHPStan for type checking.
-- The contract tool only scans top-level `src/Controllers/*.php` and `public/index.php`. Nested controllers or a different directory layout require changing the tool itself.
-- Legacy text parsing still depends on the tool's English messages. Structured output removes that dependency for tools that adopt the capability marker.
-- PHP runtime probing starts one extra process per app at activation/configuration change; on slow or remote filesystems this adds noticeable startup latency.
-- Large projects still run a full PHP check per change. Raise `timeoutMs`/`maxOutputBytes` if needed; there is no partial/incremental check and a running PHP process is not cancelled when the next change arrives.
-- Multi-root is supported for discovery and checks, but the settings are window-scoped, not per workspace folder.
+- `View::render('name', [...])` must be a static call with a string literal template name and literal array keys. This release changes project layout handling, not the render-call API.
+- Contracts live in JSON; PHPDoc types are strings. PHP expressions, class constants or computed types from a PHP contract file must be materialized when migrating (Initialize exports the evaluated PHP array).
+- Template files must be `.php`; template names must match `[a-z0-9][a-z0-9_/-]*`.
+- Manifest paths must be project-relative and may not escape the project root via `..` or absolute paths.
+- For non-legacy projects, Initialize creates empty contract groups; contracts are authored by you. For legacy projects the existing contracts are migrated.
+- Legacy mode still scans only top-level `src/Controllers/*.php` plus `public/index.php`; manifest `sources` directories are scanned recursively.
+- One manifest per project root. Settings remain window-scoped, not per project.
+- The extension is a contract guard and hint-sync helper; it does not replace Intelephense or PHPStan. Large projects still run a full PHP check per change.
 
 ## License
 

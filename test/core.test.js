@@ -26,6 +26,47 @@ function tempProject() {
     return { base, root };
 }
 
+function makeManifestProject(root) {
+    for (const dir of [
+        'app/Http/Controllers',
+        'routes',
+        'resources/views/books',
+        'resources/views/layouts',
+        'resources/views/partials',
+        'views',
+    ]) {
+        fs.mkdirSync(path.join(root, dir), { recursive: true });
+    }
+    const manifest = {
+        schemaVersion: 1,
+        name: 'manifest-test',
+        contracts: {
+            views: {
+                dashboard: { pageTitle: 'string', greeting: 'string' },
+                'books/index': { pageTitle: 'string', books: 'list<string>' },
+            },
+            layouts: {
+                'layouts/app': { pageTitle: 'string', content: 'string' },
+            },
+            partials: {
+                'partials/pagination': { pagination: 'array{page:int,pages:int}' },
+            },
+        },
+        sources: ['app/Http/Controllers', 'routes/web.php'],
+        templates: ['resources/views'],
+        templateFiles: { custom: 'views/custom.php' },
+    };
+    fs.writeFileSync(path.join(root, '.view-contracts.json'), JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(path.join(root, 'resources/views/dashboard.php'), '<?php\n');
+    fs.writeFileSync(path.join(root, 'resources/views/books/index.php'), '<?php\n');
+    fs.writeFileSync(path.join(root, 'resources/views/layouts/app.php'), '<?php\n');
+    fs.writeFileSync(path.join(root, 'resources/views/partials/pagination.php'), '<?php\n');
+    fs.writeFileSync(path.join(root, 'views/custom.php'), '<?php\n');
+    fs.writeFileSync(path.join(root, 'app/Http/Controllers/HomeController.php'), '<?php\n');
+    fs.writeFileSync(path.join(root, 'routes/web.php'), '<?php\n');
+    return root;
+}
+
 test('parseCheckOutput: successful summary exposes counts for localized display', () => {
     const parsed = core.parseCheckOutput('View contracts OK: 18 templates up to date; 15 View::render calls matched their contracts.\n', '');
     assert.equal(parsed.status, 'ok');
@@ -298,16 +339,149 @@ test('fingerprint: changes on file edit, stable otherwise, ignores irrelevant fi
     }
 });
 
-test('isRelevantFile: only contract, tool, controllers, entry and template PHP files', () => {
-    const root = path.join(os.tmpdir(), 'view-contracts-relevant-app');
-    assert.equal(core.isRelevantFile(root, path.join(root, 'config', 'view-contracts.php')), true);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'tools', 'view-contracts.php')), true);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'templates', 'books', 'index.php')), true);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'src', 'Controllers', 'BookController.php')), true);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'public', 'index.php')), true);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'src', 'OrderService.php')), false);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'docs', 'demo.php')), false);
-    assert.equal(core.isRelevantFile(root, path.join(root, 'templates', 'demo.txt')), false);
+test('isRelevantFile: legacy files and manifest source/template paths', () => {
+    const legacy = tempProject();
+    const manifestBase = fs.mkdtempSync(path.join(os.tmpdir(), 'view-contracts-manifest-'));
+    try {
+        const root = legacy.root;
+        assert.equal(core.isRelevantFile(root, path.join(root, 'config', 'view-contracts.php')), true);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'tools', 'view-contracts.php')), false);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'templates', 'books', 'index.php')), true);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'src', 'Controllers', 'BookController.php')), true);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'public', 'index.php')), true);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'src', 'OrderService.php')), false);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'docs', 'demo.php')), false);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'templates', 'demo.txt')), false);
+
+        const manifestRoot = makeManifestProject(path.join(manifestBase, 'app'));
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, '.view-contracts.json')), true);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'resources', 'views', 'dashboard.php')), true);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'resources', 'views', 'new-view.php')), true);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'views', 'custom.php')), true);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'app', 'Http', 'Controllers', 'NewController.php')), true);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'routes', 'web.php')), true);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'README.md')), false);
+        assert.equal(core.isRelevantFile(manifestRoot, path.join(manifestRoot, 'docs', 'demo.php')), false);
+    } finally {
+        fs.rmSync(legacy.base, { recursive: true, force: true });
+        fs.rmSync(manifestBase, { recursive: true, force: true });
+    }
+});
+
+test('readProject: manifest with nonstandard layout resolves paths, files and watchers', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'view-contracts-manifest-'));
+    const root = makeManifestProject(path.join(base, 'app'));
+    try {
+        const project = core.readProject(root);
+        assert.equal(project.kind, 'manifest');
+        assert.equal(project.error, null);
+        assert.deepEqual(project.sources, ['app/Http/Controllers', 'routes/web.php']);
+        assert.deepEqual(project.templates, ['resources/views']);
+        assert.deepEqual(project.templateFiles, { custom: 'views/custom.php' });
+        assert.ok(project.contractNames.includes('custom'));
+        assert.equal(core.resolveTemplateFile(project, 'dashboard'), path.join(root, 'resources/views/dashboard.php'));
+        assert.equal(core.resolveTemplateFile(project, 'custom'), path.join(root, 'views/custom.php'));
+        assert.equal(core.templateForFile(project, path.join(root, 'resources/views/books/index.php')), 'books/index');
+        assert.equal(core.templateForFile(project, path.join(root, 'resources/views/new.php')), 'new');
+        assert.equal(core.isSourceFile(project, path.join(root, 'app/Http/Controllers/HomeController.php')), true);
+        assert.equal(core.isSourceFile(project, path.join(root, 'routes/web.php')), true);
+        assert.equal(core.isSourceFile(project, path.join(root, 'resources/views/dashboard.php')), false);
+        assert.deepEqual(core.watchPatterns(root), [
+            '.view-contracts.json',
+            'resources/views/**/*.php',
+            'views/custom.php',
+            'app/Http/Controllers/**/*.php',
+            'routes/web.php',
+        ]);
+        const files = core.projectFiles(root);
+        for (const relative of [
+            '.view-contracts.json',
+            'resources/views/dashboard.php',
+            'resources/views/books/index.php',
+            'resources/views/layouts/app.php',
+            'resources/views/partials/pagination.php',
+            'views/custom.php',
+            'app/Http/Controllers/HomeController.php',
+            'routes/web.php',
+        ]) {
+            assert.ok(files.includes(path.join(root, relative)), `project files should include ${relative}`);
+        }
+        assert.ok(!files.includes(path.join(root, 'resources/views/new.php')));
+        const fingerprint = core.fingerprint(root);
+        assert.equal(core.fingerprint(root), fingerprint);
+        fs.appendFileSync(path.join(root, 'resources/views/dashboard.php'), '// edit\n');
+        assert.notEqual(core.fingerprint(root), fingerprint);
+
+        fs.writeFileSync(path.join(root, '.view-contracts.json'), JSON.stringify({ schemaVersion: 2 }));
+        const broken = core.readProject(root);
+        assert.equal(broken.kind, 'manifest');
+        assert.match(broken.error, /schemaVersion/);
+        assert.deepEqual(broken.contractNames, []);
+        assert.deepEqual(core.watchPatterns(root), ['.view-contracts.json']);
+        assert.equal(core.isRelevantFile(root, path.join(root, '.view-contracts.json')), true);
+        assert.equal(core.isRelevantFile(root, path.join(root, 'resources', 'views', 'dashboard.php')), false);
+
+        fs.writeFileSync(path.join(root, '.view-contracts.json'), JSON.stringify({
+            schemaVersion: 1,
+            contracts: {},
+            sources: ['../outside'],
+            templates: [],
+            templateFiles: {},
+        }));
+        assert.match(core.readProject(root).error, /invalid or non-relative path/);
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('starter manifest: detected nonstandard layout, safe writes and legacy migration', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'view-contracts-starter-'));
+    const legacy = tempProject();
+    try {
+        const root = path.join(base, 'shop');
+        for (const dir of ['resources/views', 'app/Http/Controllers', 'routes']) {
+            fs.mkdirSync(path.join(root, dir), { recursive: true });
+        }
+        fs.writeFileSync(path.join(root, 'resources/views/dashboard.php'), '<?php\n');
+        fs.writeFileSync(path.join(root, 'app/Http/Controllers/HomeController.php'), '<?php\n');
+        fs.writeFileSync(path.join(root, 'routes/web.php'), '<?php\n');
+        assert.deepEqual(core.detectLayout(root), {
+            templates: ['resources/views'],
+            sources: ['app/Http/Controllers', 'routes/web.php'],
+        });
+        const starter = core.createStarterManifest(root, { views: { dashboard: { title: 'string' } }, layouts: {}, partials: {} });
+        assert.equal(starter.schemaVersion, 1);
+        assert.deepEqual(starter.contracts.views, { dashboard: { title: 'string' } });
+        assert.deepEqual(starter.templates, ['resources/views']);
+        assert.deepEqual(starter.sources, ['app/Http/Controllers', 'routes/web.php']);
+        core.writeManifest(root, starter);
+        assert.equal(core.readProject(root).kind, 'manifest');
+        assert.equal(core.readProject(root).error, null);
+        assert.throws(() => core.writeManifest(root, starter), /already exists/);
+
+        const migrated = core.createStarterManifest(legacy.root, { views: {}, layouts: {}, partials: {} });
+        assert.deepEqual(migrated.templates, ['templates']);
+        assert.deepEqual(migrated.sources, ['src/Controllers', 'public/index.php']);
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+        fs.rmSync(legacy.base, { recursive: true, force: true });
+    }
+});
+
+test('findAppRoots: detects manifest projects and legacy projects without tools', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'view-contracts-roots-'));
+    try {
+        const legacy = makeContractProject(path.join(base, 'legacy'));
+        fs.rmSync(path.join(legacy, 'tools'), { recursive: true, force: true });
+        const manifest = makeManifestProject(path.join(base, 'manifest'));
+        assert.equal(core.isLegacyProject(legacy), true);
+        assert.equal(core.isManifestProject(manifest), true);
+        assert.deepEqual(core.findAppRoots([base]), [legacy, manifest]);
+        assert.equal(core.findAppRoot([base]), legacy);
+        assert.equal(core.readProject(legacy).kind, 'legacy');
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
 });
 
 test('i18n: English default, Simplified Chinese for zh-* locales, named placeholders', () => {

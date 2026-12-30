@@ -10,6 +10,7 @@ const SOURCE = 'View Contracts';
 
 function activate(context) {
     const t = createTranslator(vscode.env.language);
+    const checkerPath = path.join(context.extensionUri.fsPath, 'companion', 'tools', 'view-contracts.php');
     const output = vscode.window.createOutputChannel('View Contracts');
     const diagnostics = vscode.languages.createDiagnosticCollection('viewContracts');
     const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
@@ -42,13 +43,41 @@ function activate(context) {
             debounceMs: Math.max(0, Number(config.get('debounceMs', 180)) || 0),
             timeoutMs: Math.max(1000, Number(config.get('timeoutMs', 8000)) || 8000),
             maxOutputBytes: Math.max(16384, Number(config.get('maxOutputBytes', 1024 * 1024)) || 1024 * 1024),
-            outputFormat: String(config.get('outputFormat', 'auto') || 'auto'),
         };
     }
 
     function cliOptions() {
         const current = readSettings();
-        return { timeoutMs: current.timeoutMs, maxBufferBytes: current.maxOutputBytes };
+        return { timeoutMs: current.timeoutMs, maxBufferBytes: current.maxOutputBytes, cliPath: checkerPath };
+    }
+
+    function checkerArgs(root, mode) {
+        const project = core.readProject(root);
+        if (project && project.kind === 'manifest') {
+            return ['--project', path.join(root, core.MANIFEST_FILE), mode];
+        }
+        return ['--root', root, mode];
+    }
+
+    function mainFileFor(root) {
+        const project = core.readProject(root);
+        return project && project.kind === 'manifest' ? core.MANIFEST_FILE : core.CONTRACT_FILE;
+    }
+
+    function unexpectedResult(app) {
+        return {
+            status: 'error',
+            summary: 'The View Contracts checker returned unexpected output.',
+            staleTemplates: [],
+            missingTemplates: [],
+            issues: [{
+                code: 'VC001',
+                severity: 'error',
+                file: mainFileFor(app.root),
+                detail: t('detail.unexpectedOutput'),
+                message: 'The View Contracts checker returned unexpected output.',
+            }],
+        };
     }
 
     function allApps() {
@@ -132,7 +161,7 @@ function activate(context) {
         }).join('; ');
     }
 
-    function environmentFailure(selectResult) {
+    function environmentFailure(app, selectResult) {
         const attempts = selectResult.attempts || [];
         const message = t('env.noPhp', { min: core.MIN_PHP_VERSION, attempts: attemptsText(attempts) });
         return {
@@ -144,7 +173,7 @@ function activate(context) {
             issues: [{
                 code: 'VC000',
                 severity: 'error',
-                file: core.CONTRACT_FILE,
+                file: mainFileFor(app.root),
                 message,
             }],
             durationMs: attempts.reduce((total, attempt) => total + (attempt.durationMs || 0), 0),
@@ -152,16 +181,6 @@ function activate(context) {
             checkedAt: Date.now(),
             reason: 'preflight',
         };
-    }
-
-    function resolveOutputFormat(root, setting) {
-        if (setting === 'text') {
-            return 'text';
-        }
-        if (setting === 'json') {
-            return 'json';
-        }
-        return core.supportsStructuredOutput(root) ? 'json' : 'text';
     }
 
     function findAppForFile(fileName) {
@@ -174,9 +193,26 @@ function activate(context) {
         return best;
     }
 
+    function findAppByRoot(root) {
+        if (!root) {
+            return null;
+        }
+        if (apps.has(root)) {
+            return apps.get(root);
+        }
+        const resolved = path.resolve(root).toLowerCase();
+        for (const app of apps.values()) {
+            if (app.root.toLowerCase() === resolved) {
+                return app;
+            }
+        }
+        return null;
+    }
+
     function appForCommand(appRoot) {
-        if (appRoot && apps.has(appRoot)) {
-            return apps.get(appRoot);
+        const requested = findAppByRoot(appRoot);
+        if (requested) {
+            return requested;
         }
         const active = vscode.window.activeTextEditor;
         if (active) {
@@ -297,14 +333,7 @@ function activate(context) {
     }
 
     function setupWatchers(app) {
-        const patterns = [
-            'config/view-contracts.php',
-            'tools/view-contracts.php',
-            'templates/**/*.php',
-            'src/Controllers/*.php',
-            'public/index.php',
-        ];
-        for (const pattern of patterns) {
+        for (const pattern of core.watchPatterns(app.root)) {
             const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(app.root, pattern));
             const changed = () => scheduleTrigger(app, 'watcher');
             watcher.onDidChange(changed);
@@ -369,41 +398,25 @@ function activate(context) {
             return app.lastResult;
         }
         showChecking();
-        const format = resolveOutputFormat(app.root, readSettings().outputFormat);
-        app.outputFormat = format;
-        app.structured = format === 'json';
-        const mode = app.structured ? ['--check', '--format=json'] : '--check';
+        app.outputFormat = 'json';
+        app.structured = true;
+        const mode = [...checkerArgs(app.root, '--check'), '--format=json'];
         const raw = await runSerial(() => core.runCli(app.root, app.php, mode, cliOptions()));
         if (app.disposed || apps.get(app.root) !== app) {
             return null;
         }
-        let parsed;
+        let parsed = null;
         if (raw.errorText) {
             parsed = core.parseCheckOutput('', raw.errorText);
-        } else if (app.structured) {
-            parsed = core.parseJsonCheckOutput(raw.stdout);
-            if (!parsed) {
-                parsed = core.parseCheckOutput(raw.stdout, raw.stderr);
-            }
         } else {
-            parsed = core.parseCheckOutput(raw.stdout, raw.stderr);
+            parsed = core.parseJsonCheckOutput(raw.stdout);
         }
-        if (!raw.errorText && raw.exitCode !== 0 && parsed.status === 'ok') {
+        if (!parsed) {
+            parsed = unexpectedResult(app);
+        } else if (!raw.errorText && raw.exitCode !== 0 && parsed.status === 'ok') {
             parsed = core.parseCheckOutput('', 'check failed');
         } else if (!raw.errorText && raw.exitCode === 0 && parsed.status !== 'ok') {
-            parsed = {
-                status: 'error',
-                summary: 'The View Contracts tool returned unexpected output.',
-                staleTemplates: [],
-                missingTemplates: [],
-                issues: [{
-                    code: 'VC001',
-                    severity: 'error',
-                    file: core.CONTRACT_FILE,
-                    detail: t('detail.unexpectedOutput'),
-                    message: 'The View Contracts tool returned unexpected output.',
-                }],
-            };
+            parsed = unexpectedResult(app);
         }
         app.fingerprint = fp;
         app.lastResult = { ...parsed, exitCode: raw.exitCode, durationMs: raw.durationMs, checkedAt: Date.now(), reason };
@@ -452,8 +465,8 @@ function activate(context) {
                 syncing: false,
                 disposed: false,
                 watchers: [],
-                structured: false,
-                outputFormat: 'text',
+                structured: true,
+                outputFormat: 'json',
             });
         }
         updateStatus();
@@ -475,7 +488,7 @@ function activate(context) {
             output.appendLine(`[init] root=${root}`);
             if (!selected.ok) {
                 app.preflight = { ok: false, minVersion: core.MIN_PHP_VERSION, attempts: selected.attempts };
-                app.lastResult = environmentFailure(selected);
+                app.lastResult = environmentFailure(app, selected);
                 output.appendLine(`[init] no usable PHP: ${attemptsText(selected.attempts)}`);
                 refreshDiagnostics();
                 updateStatus();
@@ -490,9 +503,6 @@ function activate(context) {
                 source: selected.source,
                 attempts: selected.attempts,
             };
-            const format = resolveOutputFormat(root, current.outputFormat);
-            app.outputFormat = format;
-            app.structured = format === 'json';
             output.appendLine(`[init] php=${selected.php.command}${selected.php.args.length ? ' ' + selected.php.args.join(' ') : ''} (${selected.source}; PHP ${selected.version})`);
             setupWatchers(app);
             void queueCheck(app, 'startup', true);
@@ -519,14 +529,14 @@ function activate(context) {
     }
 
     async function checkAll(targetRoot) {
-        let targets = targetRoot ? [apps.get(targetRoot)].filter(Boolean) : allApps();
+        let targets = targetRoot ? [findAppByRoot(targetRoot)].filter(Boolean) : allApps();
         if (targets.length === 0) {
             void vscode.window.showWarningMessage(t('msg.noProject'));
             return null;
         }
         if (targets.some((app) => !app.php)) {
             await initProject();
-            targets = targetRoot ? [apps.get(targetRoot)].filter(Boolean) : allApps();
+            targets = targetRoot ? [findAppByRoot(targetRoot)].filter(Boolean) : allApps();
             if (targets.length === 0) {
                 return null;
             }
@@ -544,7 +554,7 @@ function activate(context) {
     }
 
     async function syncAll(targetRoot) {
-        const targets = targetRoot ? [apps.get(targetRoot)].filter(Boolean) : allApps();
+        const targets = targetRoot ? [findAppByRoot(targetRoot)].filter(Boolean) : allApps();
         if (targets.length === 0) {
             void vscode.window.showWarningMessage(t('msg.noProject'));
             return null;
@@ -584,7 +594,7 @@ function activate(context) {
             showChecking(t('msg.syncing'));
             let raw;
             try {
-                raw = await runSerial(() => core.runCli(app.root, app.php, '--sync', options));
+                raw = await runSerial(() => core.runCli(app.root, app.php, checkerArgs(app.root, '--sync'), options));
             } finally {
                 app.syncing = false;
             }
@@ -629,8 +639,9 @@ function activate(context) {
             const relative = path.relative(app.root, document.fileName).replaceAll('\\', '/');
             const result = app.lastResult;
             const viewName = t('lens.viewContract');
-            if (relative.startsWith('templates/') && relative.endsWith('.php')) {
-                const template = relative.slice('templates/'.length, -'.php'.length);
+            const project = core.readProject(app.root);
+            const template = project ? core.templateForFile(project, document.fileName) : null;
+            if (template) {
                 let title = `$(check) ${viewName} · ${t('lens.hintsSynced')}`;
                 let command = 'viewContracts.check';
                 if (result && result.environment) {
@@ -645,7 +656,7 @@ function activate(context) {
                 }
                 return [new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), { title, command, arguments: [app.root] })];
             }
-            if (relative === 'public/index.php' || /^src\/Controllers\/[^/]+\.php$/.test(relative)) {
+            if (project && core.isSourceFile(project, document.fileName)) {
                 return core.findRenderCallsInText(document.getText()).map((call) => {
                     const counts = issueCountForTemplate(result, call.template);
                     let title;
@@ -702,8 +713,122 @@ function activate(context) {
         if (!app) {
             return;
         }
-        const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(app.root, core.CONTRACT_FILE)));
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(app.root, mainFileFor(app.root))));
         await vscode.window.showTextDocument(document, { preview: false });
+    }
+
+    async function openManifest(root) {
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(root, core.MANIFEST_FILE)));
+        await vscode.window.showTextDocument(document, { preview: false });
+    }
+
+    async function initializeProject(targetRoot) {
+        const current = readSettings();
+        const folders = (vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath);
+        const knownRoots = core.findAppRoots(folders, current.appRoot);
+        let target = typeof targetRoot === 'string' && targetRoot ? path.resolve(targetRoot) : null;
+        if (!target) {
+            const active = vscode.window.activeTextEditor;
+            if (active) {
+                target = knownRoots.find((root) => {
+                    const relative = path.relative(root, active.document.fileName);
+                    return relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+                }) || null;
+                if (!target) {
+                    const folder = vscode.workspace.getWorkspaceFolder(active.document.uri);
+                    if (folder) {
+                        target = folder.uri.fsPath;
+                    }
+                }
+            }
+        }
+        if (!target && knownRoots.length === 1) {
+            target = knownRoots[0];
+        }
+        if (!target) {
+            const unique = [...new Set([...knownRoots, ...folders])];
+            if (unique.length === 0) {
+                void vscode.window.showWarningMessage(t('msg.noProject'));
+                return null;
+            }
+            if (unique.length === 1) {
+                target = unique[0];
+            } else {
+                const picked = await vscode.window.showQuickPick(unique.map((root) => ({
+                    label: path.basename(root) || root,
+                    description: root,
+                    root,
+                })), { placeHolder: t('init.pickTarget') });
+                if (!picked) {
+                    return null;
+                }
+                target = picked.root;
+            }
+        }
+
+        target = path.resolve(target);
+        const manifestPath = path.join(target, core.MANIFEST_FILE);
+        if (fs.existsSync(manifestPath)) {
+            void vscode.window.showInformationMessage(t('init.alreadyExists'));
+            await openManifest(target);
+            return target;
+        }
+
+        let contracts = { views: {}, layouts: {}, partials: {} };
+        const legacyContracts = fs.existsSync(path.join(target, core.CONTRACT_FILE));
+        if (legacyContracts) {
+            const selected = await core.selectPhp(target, current.phpPath, {
+                probe: (candidate, options) => runSerial(() => core.probePhp(candidate, options)),
+            });
+            if (!selected.ok) {
+                void vscode.window.showErrorMessage(t('env.noPhp', {
+                    min: core.MIN_PHP_VERSION,
+                    attempts: attemptsText(selected.attempts),
+                }));
+                return null;
+            }
+            const raw = await runSerial(() => core.runCli(
+                target,
+                selected.php,
+                ['--root', target, '--dump-contracts'],
+                cliOptions()
+            ));
+            if (raw.exitCode !== 0 || raw.errorText) {
+                void vscode.window.showErrorMessage(t('init.exportFailed', {
+                    message: raw.errorText || raw.stderr.trim() || raw.stdout.trim() || 'checker failed',
+                }));
+                return null;
+            }
+            try {
+                const dumped = JSON.parse(raw.stdout);
+                if (!dumped || typeof dumped !== 'object' || !dumped.contracts || typeof dumped.contracts !== 'object') {
+                    throw new Error('unexpected contract dump');
+                }
+                contracts = dumped.contracts;
+            } catch (error) {
+                void vscode.window.showErrorMessage(t('init.exportFailed', { message: String(error.message || error) }));
+                return null;
+            }
+        }
+
+        try {
+            core.writeManifest(target, core.createStarterManifest(target, contracts));
+        } catch (error) {
+            void vscode.window.showErrorMessage(t('init.writeFailed', { message: String(error.message || error) }));
+            return null;
+        }
+        output.appendLine(`[init] created ${manifestPath}`);
+        void vscode.window.showInformationMessage(t('init.created'));
+        await openManifest(target);
+        await initProject();
+        if (legacyContracts) {
+            // Migrated templates still use the legacy marker; sync the generated blocks once.
+            const migrated = findAppByRoot(target);
+            if (migrated) {
+                await syncAll(migrated.root);
+            }
+        }
+        return target;
     }
 
     async function openTemplate(template, appRoot) {
@@ -711,7 +836,13 @@ function activate(context) {
         if (!app || typeof template !== 'string' || !/^[a-z0-9][a-z0-9_/-]*$/.test(template)) {
             return;
         }
-        const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(app.root, 'templates', `${template}.php`)));
+        const project = core.readProject(app.root);
+        const templatePath = project ? core.resolveTemplateFile(project, template) : null;
+        if (!templatePath) {
+            void vscode.window.showWarningMessage(t('msg.templateNotFound', { template }));
+            return;
+        }
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.file(templatePath));
         await vscode.window.showTextDocument(document, { preview: false });
     }
 
@@ -726,6 +857,7 @@ function activate(context) {
         vscode.commands.registerCommand('viewContracts.syncAll', (appRoot) => syncAll(typeof appRoot === 'string' ? appRoot : undefined)),
         vscode.commands.registerCommand('viewContracts.openContract', (appRoot) => openContract(typeof appRoot === 'string' ? appRoot : undefined)),
         vscode.commands.registerCommand('viewContracts.openTemplate', (template, appRoot) => openTemplate(template, typeof appRoot === 'string' ? appRoot : undefined)),
+        vscode.commands.registerCommand('viewContracts.initialize', (appRoot) => initializeProject(typeof appRoot === 'string' ? appRoot : undefined)),
         vscode.workspace.onDidSaveTextDocument((document) => {
             if (!readSettings().checkOnSave) {
                 return;
@@ -762,6 +894,7 @@ function activate(context) {
     return {
         check: (appRoot) => checkAll(appRoot),
         syncAll: (appRoot) => syncAll(appRoot),
+        initializeProject: (appRoot) => initializeProject(appRoot),
         getSnapshot: () => {
             const list = allApps();
             const first = list[0] || null;
@@ -786,6 +919,17 @@ function activate(context) {
                     preflight: app.preflight,
                     structured: app.structured,
                     outputFormat: app.outputFormat,
+                    project: (() => {
+                        const project = core.readProject(app.root);
+                        return project ? {
+                            kind: project.kind,
+                            file: project.kind === 'manifest' ? core.MANIFEST_FILE : core.CONTRACT_FILE,
+                            error: project.error,
+                            sources: project.sources,
+                            templates: project.templates,
+                            templateFiles: project.templateFiles,
+                        } : null;
+                    })(),
                     lastResult: app.lastResult,
                 })),
             };

@@ -1,5 +1,29 @@
 # Change Log
 
+## 0.3.0
+
+### Added
+
+- Single-file project manifest `.view-contracts.json`: inline contracts plus project-relative `sources`, `templates` and optional `templateFiles`. Fixed directory layout is no longer required for manifest projects.
+- **View Contracts: Initialize Project** command: migrates legacy `config/view-contracts.php` contracts into the manifest, syncs migrated hint markers once, or detects common source/template paths for other layouts and creates a starter manifest.
+- Bundled checker: the extension now ships and invokes `companion/tools/view-contracts.php`; a project-side `tools/view-contracts.php` is no longer required for either manifest or legacy projects.
+- Checker CLI modes `--project <manifest>`, `--root <dir>` and `--dump-contracts`; manifest mode supports recursive source directories and explicit template mappings.
+- Separate list/manifest hint marker for manifest projects (`edit .view-contracts.json`).
+- Bundled checker auto-detects a sibling `.view-contracts.json` when copied into `tools/` and run without path options; legacy mode accepts the manifest marker wording as current.
+- Nonstandard-layout fixture plus an Extension Host initialize/migration suite; CI runs the initialize suite on Linux.
+
+### Changed
+
+- Legacy detection now requires only `config/view-contracts.php` + `templates/` (no project tool).
+- File watching, fingerprinting, CodeLens and template navigation are driven by the manifest paths in manifest projects.
+- The extension always consumes the bundled checker's structured JSON output; `viewContracts.outputFormat` was removed.
+- `Open View Contract Definition` opens `.view-contracts.json` for manifest projects.
+- Root matching for commands/API is case-insensitive on Windows-style paths.
+
+### Fixed
+
+- Migrating a legacy project with old hint markers updates the generated blocks once so the project is immediately clean.
+
 ## 0.2.0
 
 ### Added

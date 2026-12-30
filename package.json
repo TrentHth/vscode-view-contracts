@@ -2,7 +2,7 @@
   "name": "view-contracts",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "local",
   "license": "MIT",
   "repository": {
@@ -58,6 +58,11 @@
         "command": "viewContracts.openContract",
         "title": "%command.openContract.title%",
         "category": "View Contracts"
+      },
+      {
+        "command": "viewContracts.initialize",
+        "title": "%command.initialize.title%",
+        "category": "View Contracts"
       }
     ],
     "configuration": {
@@ -110,22 +115,6 @@
           "maximum": 16777216,
           "scope": "window",
           "description": "%config.maxOutputBytes.description%"
-        },
-        "viewContracts.outputFormat": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "text",
-            "json"
-          ],
-          "enumDescriptions": [
-            "%config.outputFormat.auto%",
-            "%config.outputFormat.text%",
-            "%config.outputFormat.json%"
-          ],
-          "default": "auto",
-          "scope": "window",
-          "markdownDescription": "%config.outputFormat.description%"
         }
       }
     }
@@ -136,6 +125,7 @@
     "test:vscode": "node test/run-vscode-integration.js",
     "test:vscode:errors": "node test/run-vscode-error-case.js",
     "test:vscode:multi": "node test/run-vscode-multi-app.js",
+    "test:vscode:init": "node test/run-vscode-initialize.js",
     "package:vsix": "vsce package --no-dependencies"
   },
   "devDependencies": {

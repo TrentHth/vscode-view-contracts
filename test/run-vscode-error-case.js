@@ -28,19 +28,21 @@ async function main() {
         const actualAppRoot = path.resolve(suppliedProject);
         tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'view-contracts-vscode-'));
         tempApp = path.join(tempRoot, 'app');
-        for (const dir of ['config', 'tools', 'templates', 'src']) {
-            fs.cpSync(path.join(actualAppRoot, dir), path.join(tempApp, dir), { recursive: true });
+        for (const dir of ['config', 'tools', 'templates', 'src', 'public', 'resources', 'app', 'routes']) {
+            const source = path.join(actualAppRoot, dir);
+            if (fs.existsSync(source)) {
+                fs.cpSync(source, path.join(tempApp, dir), { recursive: true });
+            }
         }
-        fs.mkdirSync(path.join(tempApp, 'public'), { recursive: true });
-        fs.copyFileSync(path.join(actualAppRoot, 'public', 'index.php'), path.join(tempApp, 'public', 'index.php'));
+        const manifest = path.join(actualAppRoot, '.view-contracts.json');
+        if (fs.existsSync(manifest)) {
+            fs.copyFileSync(manifest, path.join(tempApp, '.view-contracts.json'));
+        }
         const bundledExe = path.resolve(actualAppRoot, '..', 'tools', 'php', process.platform === 'win32' ? 'php.exe' : 'php');
         const phpPath = process.env.VIEW_CONTRACTS_TEST_PHP || (fs.existsSync(bundledExe) ? bundledExe : '');
         const settings = { 'viewContracts.debounceMs': 80 };
         if (phpPath) {
             settings['viewContracts.phpPath'] = phpPath;
-        }
-        if (process.env.VIEW_CONTRACTS_TEST_FORMAT) {
-            settings['viewContracts.outputFormat'] = process.env.VIEW_CONTRACTS_TEST_FORMAT;
         }
         fs.mkdirSync(path.join(tempApp, '.vscode'), { recursive: true });
         fs.writeFileSync(path.join(tempApp, '.vscode', 'settings.json'), JSON.stringify(settings, null, 2));

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 const core = require('../lib/core');
+const { projectPaths } = require('./fixture');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -35,6 +36,7 @@ async function viewLenses(uri) {
 
 async function run() {
     const root = process.env.VIEW_CONTRACTS_TEST_PROJECT;
+    const paths = projectPaths(root);
     const extension = vscode.extensions.getExtension('local.view-contracts');
     assert.ok(extension, 'development extension should be discoverable');
     const api = await extension.activate();
@@ -45,10 +47,10 @@ async function run() {
     assert.equal(initial.lastResult.status, 'ok', initial.lastResult.summary);
     assert.ok(initial.php && initial.php.command);
     assert.ok(initial.preflight && initial.preflight.ok, JSON.stringify(initial.preflight));
-    const protocol = initial.structured ? 'json' : 'text';
+    const protocol = 'json';
 
-    const templatePath = path.join(root, 'templates', 'dashboard.php');
-    const controllerPath = path.join(root, 'src', 'Controllers', 'DashboardController.php');
+    const templatePath = paths.templateAbsolute;
+    const controllerPath = paths.controllerAbsolute;
     const originalTemplate = fs.readFileSync(templatePath, 'utf8');
     const originalController = fs.readFileSync(controllerPath, 'utf8');
     const templateUri = vscode.Uri.file(templatePath);
@@ -63,7 +65,7 @@ async function run() {
             return current.lastResult && current.lastResult.status === 'issues' ? current : null;
         }, 8000, 'watcher to report stale @var hint');
         console.log('STEP stale detected', protocol, stale.lastResult.status, stale.statusText);
-        assert.deepEqual(stale.lastResult.staleTemplates, ['templates/dashboard.php']);
+        assert.deepEqual(stale.lastResult.staleTemplates, [paths.templateRelative]);
         assert.equal(stale.lastResult.issues.length, 1);
         assert.match(stale.statusText, /View Contracts: 1/);
 

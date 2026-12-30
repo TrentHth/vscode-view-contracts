@@ -1,18 +1,15 @@
 {
   "displayName": "View Contracts · Template Contract Guard",
-  "description": "Lightweight validation of view input contracts for PHP MVC apps, with generated @var hint sync for Intelephense.",
-  "capabilities.untrusted.description": "The extension runs the project's PHP contract tool (and may run a project-local PHP runtime) and writes template hint blocks on explicit sync.",
+  "description": "Lightweight validation of PHP MVC view input contracts, managed by one generated .view-contracts.json per project, with @var hint sync for Intelephense.",
+  "capabilities.untrusted.description": "The extension runs PHP (including a project-local PHP runtime if present), reads project contract files and writes template hint blocks on explicit sync.",
   "command.check.title": "Check View Contracts",
   "command.syncAll.title": "Sync View Contracts (@var hint blocks)",
-  "command.openContract.title": "Open View Contract Definition (config/view-contracts.php)",
-  "config.appRoot.description": "Optional application root(s) containing `config/view-contracts.php` and `tools/view-contracts.php`. Accepts one path or an array of paths. When empty, the extension discovers every contract app in the workspace root and its immediate subfolders.",
+  "command.openContract.title": "Open View Contract Definition (.view-contracts.json or legacy config)",
+  "command.initialize.title": "Initialize Project (.view-contracts.json)",
+  "config.appRoot.description": "Optional project root(s). A project is recognized by a generated `.view-contracts.json` manifest or by the legacy `config/view-contracts.php` + `templates/` layout. Accepts one path or an array of paths. When empty, the extension discovers every project in the workspace root and its immediate subfolders.",
   "config.phpPath.description": "Optional PHP executable path. If it is invalid or too old, the extension falls back to the bundled project runtime and then to `php` on PATH. PHP 8.0+ is required.",
   "config.checkOnSave.description": "Check contract, controller, entry and template PHP files after saving. The extension never listens to individual keystrokes.",
   "config.debounceMs.description": "Debounce time in milliseconds for merging consecutive file change events.",
   "config.timeoutMs.description": "Timeout in milliseconds for each PHP invocation (check, sync and preflight).",
-  "config.maxOutputBytes.description": "Maximum stdout/stderr bytes kept per PHP invocation. Larger output aborts that invocation and is reported as an error.",
-  "config.outputFormat.description": "Output protocol for `tools/view-contracts.php --check`. `auto` uses structured JSON when the tool advertises `view-contracts-json:v1`, otherwise text.",
-  "config.outputFormat.auto": "Use structured JSON when the tool supports it; otherwise use text output.",
-  "config.outputFormat.text": "Always use the legacy text output and message parsing.",
-  "config.outputFormat.json": "Always request `--format=json` (requires a tool with structured output)."
+  "config.maxOutputBytes.description": "Maximum stdout/stderr bytes kept per PHP invocation. Larger output aborts that invocation and is reported as an error."
 }

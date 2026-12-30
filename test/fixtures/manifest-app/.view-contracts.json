@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "name": "manifest-fixture",
+  "contracts": {
+    "views": {
+      "dashboard": {
+        "pageTitle": "string",
+        "greeting": "string",
+        "stats": "array{books:int,lowStock:int}"
+      },
+      "books/index": {
+        "pageTitle": "string",
+        "books": "list<array{id:int,title:string}>",
+        "keyword": "string"
+      }
+    },
+    "layouts": {
+      "layouts/app": {
+        "pageTitle": "string",
+        "activeNav": "string",
+        "content": "string"
+      }
+    },
+    "partials": {
+      "partials/pagination": {
+        "pagination": "array{page:int,pages:int,per_page:int,offset:int,total:int}"
+      }
+    }
+  },
+  "sources": [
+    "app/Http/Controllers",
+    "routes/web.php"
+  ],
+  "templates": [
+    "resources/views"
+  ],
+  "templateFiles": {}
+}
